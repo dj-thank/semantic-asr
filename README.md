@@ -8,6 +8,10 @@ Semantic ASRは、日本語音声を単に「自然な文章」へ変換する�
 observedTranscript != normalizedTranscript
 ```
 
+> **v1.0 刷新を計画中です。** エンジン中心の小さなコアへ作り直す計画と、その根拠にした2026年の日本語ASR・ASR研究の動向は、
+> [v1.0 刷新計画](docs/revamp/V1_REVAMP_PLAN.md)と[ASR 動向調査](docs/revamp/ASR_LANDSCAPE_2026-12.md)にまとめています。
+> 以下は現行 v0.2 の説明です。
+
 公開候補の導入方法・対応入力・既知の制限・公開までの最短手順は
 [公開候補ガイド](docs/development/PUBLIC_RELEASE_CANDIDATE.md)を参照してください。
 
