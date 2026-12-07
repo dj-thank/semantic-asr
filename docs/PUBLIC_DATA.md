@@ -61,58 +61,53 @@ and the resulting split is not speaker-disjoint. Exact normalized-reference dupl
 hashed `nearDuplicateId` and are assigned to one split, but that does not recover missing speaker
 lineage. Record the remaining limitation with any quality claim.
 
-## Probe output
+## Running an evaluation
 
-`scripts/probe_second_ear.py` is metadata-only by default.  Its JSONL contains sample IDs,
-model/revision, duration, elapsed time, and hypothesis count, but not references or raw
-hypothesis text.  If transcript inspection is necessary for local research, pass
-`--local-research-output` and write to an external directory; never publish that output.
+Transcribe each manifest row with every system under comparison, then write one evaluation row per
+sample for `semantic-asr eval report`.  The rows carry the reference and hypothesis text, so they
+are reference-bearing output: keep them in the same external local-research directory as the
+manifest and never publish them.
 
-```bash
-python scripts/probe_second_ear.py \
-  ../semantic-asr-public-data/reazon/manifest.jsonl \
-  --output ../semantic-asr-public-data/reazon/second-ear.jsonl
+```python
+import json
+from pathlib import Path
 
-python scripts/probe_second_ear.py \
-  ../semantic-asr-public-data/reazon/manifest.jsonl \
-  --output ../semantic-asr-public-data/reazon/second-ear-local.jsonl \
-  --local-research-output
+import semantic_asr
+
+root = Path("../semantic-asr-public-data/reazon")
+systems = {
+    "whisper": semantic_asr.load_transcriber("cpu-ja-v1"),
+    "reazon": semantic_asr.load_transcriber(
+        "reazon-ja-v1", model="/path/to/reazon-k2", artifact_sha256="<64-hex>"
+    ),
+}
+with (root / "manifest.jsonl").open(encoding="utf-8") as manifest, (root / "rows.jsonl").open(
+    "w", encoding="utf-8"
+) as rows:
+    for line in manifest:
+        sample = json.loads(line)
+        hypotheses = {
+            name: semantic_asr.transcribe(sample["audioPath"], transcriber=transcriber).observed_text
+            for name, transcriber in systems.items()
+        }
+        row = {
+            "id": sample["sampleId"],
+            "group": sample["groupId"],
+            "reference": sample["reference"],
+            "hypotheses": hypotheses,
+        }
+        rows.write(json.dumps(row, ensure_ascii=False) + "\n")
 ```
 
-Probe output paths are also rejected when they resolve inside the checkout.  Keep all
-WAVs, reference-bearing manifests, local probe logs, and model outputs in an external
-local-research directory; representative `public-data/`, `data/public/`, and
-`data/reazon/` paths are ignored as a last-resort guard, not as authorization.
-
-## Candidate generation and the post-candidate pipeline
-
-Candidate JSONL produced from a reference-bearing manifest includes the reference and N-best
-hypotheses.  Keep it, the ranker manifest, and every post-candidate pipeline artifact in the
-same external local-research directory; an ignored `runs/` path inside the checkout is not a
-safe destination.  The pipeline requires an explicit `--allow-raw-export` authorization for
-reference-bearing input/output and rejects an output directory that resolves into the checkout
-(including through symlinks) or to a filesystem root.
-
 ```bash
-semantic-asr generate-candidates \
-  ../semantic-asr-public-data/reazon/manifest.jsonl \
-  --output ../semantic-asr-public-data/reazon/all-candidates.jsonl \
-  --ranker-output ../semantic-asr-public-data/reazon/all-ranker.jsonl \
-  --allow-raw-export \
-  --model large-v3-turbo \
-  --model-revision EXACT_MODEL_REVISION
-
-python scripts/run_real_audio_pipeline.py \
-  --candidates "../semantic-asr-public-data/reazon/all-candidates.jsonl" \
-  --output-dir ../semantic-asr-public-data/reazon/pipeline \
-  --allow-raw-export
+semantic-asr eval report ../semantic-asr-public-data/reazon/rows.jsonl \
+  --baseline whisper \
+  --output ../semantic-asr-public-data/reazon/report.json
 ```
 
-Before writing any derived output, the pipeline checks each candidate row for rights evidence.
-`rightsDecision` must be `allow` and a non-empty `license`, `licenseId`, or
-`generation.licenseId` must be present.  Missing, `review`, and `deny` evidence fails closed.
-Reference-free metadata-only rows retain the existing safe command path and do not require the
-raw-export flag; an explicit rights field on such a row is still validated.
+The report holds aggregate metrics and paired bootstrap intervals, not transcripts.  Compare
+`observed_text`, never `normalized_text`: the evaluation measures what the engine heard.  For
+timing and memory, run `semantic-asr eval bench` on a few clips of fixed length.
 
 ## Candidate sources
 

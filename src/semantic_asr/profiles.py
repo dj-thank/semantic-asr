@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
@@ -60,8 +61,13 @@ class RuntimeProfile:
             raise ValueError("windows must be at most 30 s and longer than their overlap")
         if self.vad not in {"none", "energy"}:
             raise ValueError("vad must be 'none' or 'energy'")
-        if isinstance(self.patience, bool) or not self.patience > 0:
-            raise ValueError("patience must be positive")
+        if (
+            isinstance(self.patience, bool)
+            or not isinstance(self.patience, (int, float))
+            or not math.isfinite(self.patience)
+            or self.patience <= 0
+        ):
+            raise ValueError("patience must be a positive, finite number")
 
     @property
     def digest(self) -> str:

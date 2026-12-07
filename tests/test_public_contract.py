@@ -17,61 +17,48 @@ from pathlib import Path
 import pytest
 
 import semantic_asr
-from semantic_asr.adapters import DecodeRequest
-from semantic_asr.contracts import CandidateEvidence
+from semantic_asr.engines.base import EngineCapabilities, Hypothesis
+from semantic_asr.engines.scripted import ScriptedEngine
 
 SPOKEN = "昨日学校を行きました"
 FLUENT = "昨日学校に行きました"
 
 
-class _NBestFixture:
+def _n_best_fixture() -> ScriptedEngine:
     """Two hypotheses: the engine's top-1 keeps the spoken (non-standard) particle."""
 
-    name = "fixture-engine"
-    model_name = "fixture"
-    device = "cpu"
-    compute_type = "int8"
-    allow_legacy_cache_identity = True
-
-    def __init__(self) -> None:
-        self.requests: list[DecodeRequest] = []
-
-    def decode(self, request: DecodeRequest) -> list[CandidateEvidence]:
-        self.requests.append(request)
-        return [
-            CandidateEvidence(
-                "spoken",
+    return ScriptedEngine(
+        [
+            Hypothesis(
                 SPOKEN,
-                acoustic=0.9,
-                mora=0.9,
-                preservation=0.95,
-                rank=1,
-                hypothesis_count=2,
-                avg_logprob=-0.05,
-                source=self.name,
+                1,
+                score=-0.05,
+                score_kind="length-normalized-log-likelihood",
+                score_domain="fixture",
             ),
-            CandidateEvidence(
-                "fluent",
+            Hypothesis(
                 FLUENT,
-                acoustic=0.4,
-                mora=0.4,
-                preservation=0.3,
-                rank=2,
-                hypothesis_count=2,
-                avg_logprob=-0.6,
-                source=self.name,
+                2,
+                score=-0.6,
+                score_kind="length-normalized-log-likelihood",
+                score_domain="fixture",
             ),
-        ]
+        ],
+        capabilities=EngineCapabilities(
+            n_best=True, score_kind="length-normalized-log-likelihood", languages=()
+        ),
+        name="fixture-engine",
+    )
 
 
 def _engine_fixture() -> dict[str, object]:
     """Keyword arguments that make ``transcribe`` run on the fixture engine."""
 
-    return {"adapter": _NBestFixture()}
+    return {"engine": _n_best_fixture()}
 
 
 def _warm_fixture() -> object:
-    return semantic_asr.load_transcriber("cpu-ja-v1", adapter=_NBestFixture())
+    return semantic_asr.load_transcriber("cpu-ja-v1", engine=_n_best_fixture())
 
 
 def _wav(path: Path, seconds: float) -> Path:

@@ -30,7 +30,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from .audio import PreparedAudio, prepare_audio
-from .confidence import PlattCalibration, policy_digest
+from .confidence import PlattCalibration, calibration_scope, policy_digest
 from .engines.base import (
     AudioWindow,
     Engine,
@@ -142,6 +142,25 @@ class LongformSegment:
         return self.diagnostics.get("confidence")
 
 
+def _verify_confidence(diagnostics: dict[str, Any]) -> None:
+    """A window's confidence is a probability or absent, and its status says which."""
+
+    confidence = diagnostics.get("confidence")
+    status = diagnostics.get("confidenceStatus")
+    if confidence is None:
+        if status not in (None, "uncalibrated"):
+            raise ValueError("a window without confidence must be uncalibrated")
+        return
+    if (
+        isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not 0.0 <= float(confidence) <= 1.0
+    ):
+        raise ValueError("a window confidence must be a probability")
+    if status != "calibrated":
+        raise ValueError("a window with confidence must be calibrated")
+
+
 def join_segment_text(segments: Iterable[LongformSegment], *, normalized: bool = False) -> str:
     return join_timed_fragments(
         (
@@ -202,9 +221,17 @@ class LongformResult:
                     "window": asdict(segment.window),
                     "observedEvidenceSha256": segment.observed.evidence_sha256,
                     "normalized": segment.normalized.as_dict(),
+                    # A calibrated confidence is a claim about this window: bind it.
+                    "confidence": segment.diagnostics.get("confidence"),
+                    "confidenceStatus": segment.diagnostics.get("confidenceStatus"),
                 }
                 for segment in self.segments
             ],
+            "calibration": {
+                "applied": self.diagnostics.get("calibrationApplied", False),
+                "scopeDigest": self.diagnostics.get("calibrationScopeDigest"),
+                "parameters": (self.diagnostics.get("settings") or {}).get("calibration"),
+            },
         }
 
     def verify(self) -> None:
@@ -234,6 +261,12 @@ class LongformResult:
             ):
                 raise ValueError("segment evidence belongs to a different window")
             segment.normalized.verify(observed)
+            _verify_confidence(segment.diagnostics)
+        applied = self.diagnostics.get("calibrationApplied")
+        if applied is not None and applied != any(
+            segment.confidence is not None for segment in self.segments
+        ):
+            raise ValueError("calibrationApplied does not match the segment confidences")
         if self.observed_text != join_segment_text(self.segments):
             raise ValueError("observed text does not match its segments")
         if self.normalized_text != join_segment_text(self.segments, normalized=True):
@@ -304,6 +337,8 @@ class Transcriber:
         self.verbatim = verbatim
         self.itn = itn
         self.disagreement_threshold = disagreement_threshold
+        # Set by load_transcriber(): the runtime profile this transcriber is bound to.
+        self.profile: Any = None
 
     def policy(
         self,
@@ -323,6 +358,22 @@ class Transcriber:
             hotwords=tuple(hotwords),
             context=context,
         )
+
+    def calibration_scope(self, policy: TranscriptionPolicy | None = None) -> dict[str, Any]:
+        """The scope a calibration must match, besides the engine digest."""
+
+        policy = self.policy() if policy is None else policy
+        return calibration_scope(
+            policy.identity(),
+            window_ms=self.window_ms,
+            overlap_ms=self.overlap_ms,
+            vad=None if self.vad is None else self.vad.identity,
+        )
+
+    def calibration_scope_digest(self, policy: TranscriptionPolicy | None = None) -> str:
+        """``PlattCalibration.scope_digest`` for runs of this transcriber under ``policy``."""
+
+        return policy_digest(self.calibration_scope(policy))
 
     def settings(self) -> dict[str, Any]:
         return {
@@ -413,8 +464,9 @@ class Transcriber:
         identity = self.engine.identity
         policy_identity = policy.identity()
         calibration = self.calibration
+        scope_digest = self.calibration_scope_digest(policy)
         calibrated = calibration is not None and calibration.eligible(
-            engine_digest=identity.digest, policy_digest=policy_digest(policy_identity)
+            engine_digest=identity.digest, scope_digest=scope_digest
         )
 
         segments = []
@@ -551,7 +603,13 @@ class Transcriber:
                         "nonSpeechMs": duration - (speech_ms or 0),
                     }
                 ),
-                "calibrationApplied": calibrated,
+                "calibrationScopeDigest": scope_digest,
+                "calibrationScopeMatched": calibrated,
+                # True only when a window actually received a calibrated confidence:
+                # a matching scope with no path likelihood yields no probability.
+                "calibrationApplied": any(
+                    segment.diagnostics["confidence"] is not None for segment in segments
+                ),
                 "timing": timing,
             },
         )

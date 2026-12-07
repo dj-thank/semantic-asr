@@ -2,10 +2,12 @@
 
 A :class:`PlattCalibration` maps the uncalibrated class posterior of
 :mod:`semantic_asr.scores` to ``P(label)`` for one exact engine identity and
-request policy, fitted on held-out data. Anything else gets ``confidence=None``
-and the status ``"uncalibrated"``. A calibration that does not match the engine
-digest and policy digest is never applied, so a different model, runtime,
-decoding setting or prompt cannot silently reuse it.
+one calibration scope, fitted on held-out data. The scope is the request policy
+plus the segmentation (window length, overlap and VAD) that decides which audio
+each window holds. Anything else gets ``confidence=None`` and the status
+``"uncalibrated"``. A calibration that does not match the engine digest and
+scope digest is never applied, so a different model, runtime, decoding setting,
+prompt or segmentation cannot silently reuse it.
 """
 
 from __future__ import annotations
@@ -17,14 +19,39 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
-__all__ = ["PlattCalibration", "fit_platt", "policy_digest"]
+__all__ = ["PlattCalibration", "calibration_scope", "fit_platt", "policy_digest"]
 
 _EPSILON = 1e-6
 
 
 def policy_digest(policy_identity: Mapping[str, Any]) -> str:
+    """SHA-256 of a JSON mapping (a policy identity or a calibration scope)."""
+
     payload = json.dumps(dict(policy_identity), sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def calibration_scope(
+    policy_identity: Mapping[str, Any],
+    *,
+    window_ms: int,
+    overlap_ms: int,
+    vad: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Everything besides the engine that shapes the posterior a calibration maps.
+
+    The request policy decides how each window is decoded; window length,
+    overlap and VAD decide which audio each window holds. Normalization and a
+    second engine do not change the selected path's posterior, so they are not
+    part of the scope.
+    """
+
+    return {
+        "policy": dict(policy_identity),
+        "windowMs": window_ms,
+        "overlapMs": overlap_ms,
+        "vad": None if vad is None else dict(vad),
+    }
 
 
 def _logit(value: float) -> float:
@@ -46,7 +73,7 @@ class PlattCalibration:
     slope: float
     intercept: float
     engine_digest: str
-    policy_digest: str
+    scope_digest: str
     label: str = "lenient-cer-zero"
     feature: str = "class-posterior"
     fitted_on: str = ""
@@ -58,15 +85,17 @@ class PlattCalibration:
             value = getattr(self, name)
             if isinstance(value, bool) or not math.isfinite(float(value)):
                 raise ValueError(f"{name} must be a finite number")
-        if len(self.engine_digest) != 64 or len(self.policy_digest) != 64:
-            raise ValueError("calibration scope needs SHA-256 engine and policy digests")
+        if len(self.engine_digest) != 64 or len(self.scope_digest) != 64:
+            raise ValueError("calibration scope needs SHA-256 engine and scope digests")
         if self.accept_threshold is not None and not 0 < self.accept_threshold < 1:
             raise ValueError("accept_threshold must lie in (0, 1)")
 
-    def eligible(self, *, engine_digest: str, policy_digest: str) -> bool:
-        return engine_digest == self.engine_digest and policy_digest == self.policy_digest
+    def eligible(self, *, engine_digest: str, scope_digest: str) -> bool:
+        return engine_digest == self.engine_digest and scope_digest == self.scope_digest
 
     def apply(self, feature: float) -> float:
+        if isinstance(feature, bool) or not isinstance(feature, (int, float)):
+            raise TypeError("calibration feature must be a real number")
         if not math.isfinite(float(feature)):
             raise ValueError("calibration feature must be finite")
         return _sigmoid(self.slope * _logit(feature) + self.intercept)

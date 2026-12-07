@@ -5,17 +5,19 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "semantic-asr"
 version = "0.2.0"
-description = "Evidence-preserving Japanese ASR with path pooling, adaptive reranking, semantic MBR, and selective acoustic verification"
+description = "Evidence-preserving Japanese speech recognition: pinned engines, verbatim observed transcripts, a separate normalized text"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
+license-files = ["LICENSE", "LICENSES/*"]
 authors = [{ name = "SHOTA Moriwaki" }]
-keywords = ["ASR", "Japanese", "Whisper", "Qwen", "mora", "speech recognition"]
+keywords = ["ASR", "Japanese", "Whisper", "Qwen3-ASR", "Haas", "ReazonSpeech", "speech recognition"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]
 dependencies = []
@@ -24,14 +26,6 @@ dependencies = []
 sherpa = [
   "sherpa-onnx==1.13.7",
   "numpy>=1.26,<3",
-]
-# Separate reproducible environment: the existing rerank extra targets Transformers 5.
-phonetic = [
-  "numpy>=1.26",
-  "torch>=2.6",
-  "transformers>=4.52,<5",
-  "faster-whisper>=1.2,<2",
-  "pyopenjtalk-plus>=0.4.1",
 ]
 asr = [
   "faster-whisper>=1.2,<2",
@@ -48,8 +42,8 @@ haas = [
   "huggingface-hub>=0.24",
   "numpy>=1.26",
 ]
-# llm-jp-4-8b speech LLM: own environment (Python >= 3.12, Transformers 4.51.0 pinned upstream;
-# conflicts with the phonetic and rerank extras). Pinned to the audited reference commit.
+# llm-jp-4-8b speech LLM: its own environment (Python >= 3.12; upstream pins Transformers 4.51.0,
+# so install it apart from other Transformers-based extras). Pinned to the audited reference commit.
 llmjp-speech = [
   "ja-speech-llm @ git+https://github.com/Atotti/ja-speech-llm.git@b04d5061e4ccb68f8955a2af9483c143a860d6d0 ; python_version >= '3.12'",
   "transformers==4.51.0",
@@ -62,21 +56,6 @@ public-data = [
   "scipy>=1.12",
   "soundfile>=0.12",
 ]
-train = [
-  "torch>=2.4",
-  "transformers>=4.51",
-]
-rerank = [
-  "sentence-transformers>=5,<6",
-  "torch>=2.4",
-  "transformers>=5,<6",
-]
-kenlm = [
-  "kenlm>=0.2.0",
-]
-japanese = [
-  "pyopenjtalk>=0.4",
-]
 dev = [
   "build>=1.2",
   "jsonschema>=4.20",
@@ -85,7 +64,7 @@ dev = [
 ]
 
 [project.scripts]
-semantic-asr = "semantic_asr.cli_root:main"
+semantic-asr = "semantic_asr.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/dj-thank/semantic-asr"
@@ -106,8 +85,3 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
-
-[tool.ruff.lint.per-file-ignores]
-# Source titles and falsification statements are immutable registry data.
-"src/semantic_asr/research_registry.py" = ["E501"]
-# Historical patch fixtures intentionally preserve exact long source lines.

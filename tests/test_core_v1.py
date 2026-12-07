@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from semantic_asr.audio import is_native_wav, prepare_audio, read_pcm16_window
-from semantic_asr.confidence import PlattCalibration, fit_platt, policy_digest
+from semantic_asr.confidence import PlattCalibration, fit_platt
 from semantic_asr.engines.base import (
     AudioWindow,
     EngineCapabilities,
@@ -199,10 +199,13 @@ def test_platt_calibration_fits_and_only_applies_in_scope() -> None:
     labels = [True, True, True, True, False, False, False, True, False, False]
     slope, intercept = fit_platt(features, labels)
     assert slope > 0
-    calibration = PlattCalibration(slope, intercept, engine_digest=SHA, policy_digest="b" * 64)
+    calibration = PlattCalibration(slope, intercept, engine_digest=SHA, scope_digest="b" * 64)
     assert calibration.apply(0.95) > calibration.apply(0.3)
-    assert calibration.eligible(engine_digest=SHA, policy_digest="b" * 64)
-    assert not calibration.eligible(engine_digest="c" * 64, policy_digest="b" * 64)
+    assert calibration.eligible(engine_digest=SHA, scope_digest="b" * 64)
+    assert not calibration.eligible(engine_digest="c" * 64, scope_digest="b" * 64)
+    assert not calibration.eligible(engine_digest=SHA, scope_digest="c" * 64)
+    with pytest.raises(TypeError):
+        calibration.apply(True)  # a bool is not a posterior
     with pytest.raises(ValueError):
         fit_platt([0.1, 0.2], [True, True])
 
@@ -293,16 +296,16 @@ def test_matching_calibration_yields_confidence_and_threshold_status(tmp_path: P
     audio = _wav(tmp_path / "clip.wav", 2.0)
     engine = ScriptedEngine([_hyp("明日", 1, -0.1), _hyp("あした", 2, -0.12)], capabilities=SCORED)
     transcriber = Transcriber(engine)
-    digest = policy_digest(transcriber.policy().identity())
+    digest = transcriber.calibration_scope_digest()
     calibration = PlattCalibration(
-        1.0, 0.0, engine_digest=engine.identity.digest, policy_digest=digest, accept_threshold=0.9
+        1.0, 0.0, engine_digest=engine.identity.digest, scope_digest=digest, accept_threshold=0.9
     )
     result = Transcriber(engine, calibration=calibration).transcribe(audio)
     segment = result.segments[0]
     assert segment.diagnostics["confidenceStatus"] == "calibrated"
     assert 0 < segment.confidence < 0.9
     assert segment.observed.reasons == ("low-calibrated-confidence",)
-    other = replace(calibration, policy_digest="f" * 64)
+    other = replace(calibration, scope_digest="f" * 64)
     unscoped = Transcriber(engine, calibration=other).transcribe(audio)
     assert unscoped.segments[0].confidence is None
 

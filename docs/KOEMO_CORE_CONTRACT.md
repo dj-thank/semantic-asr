@@ -4,13 +4,11 @@
 
 `semantic-asr` owns:
 
-- N-best evidence and score semantics;
-- surface/path aggregation;
-- mora and semantic lattices;
-- ranking, calibration, fusion, and abstention;
-- selective evidence acquisition;
+- pinned engines and their N-best evidence and score semantics;
+- degeneracy detection, optional second-engine disagreement, calibration, and the
+  accepted/provisional decision;
 - observed/normalized transcript separation;
-- evaluation and deployment gates.
+- evaluation and benchmarks.
 
 Koemo owns:
 
@@ -63,28 +61,20 @@ recorded when reproducibility is required.
 
 ## Model lifecycle
 
-Koemo may retain its warmup and idle-unload policy. Semantic ASR exposes compute effort and adaptive
-throttling decisions, allowing Koemo to choose:
-
-```text
-ultra-light
-cpu-quality
-edge-gpu
-research
-```
-
-Before loading a summary model, Koemo can release Qwen3-ASR or the acoustic verifier while retaining
-cheap N-gram and linear ranker state.
+Koemo may retain its warmup and idle-unload policy. Semantic ASR exposes runtime profiles
+(`semantic-asr engines` lists them without loading a model) and a warm
+`semantic_asr.koemo_bridge.KoemoTranscriber` with `load()` and `release()`, allowing Koemo to choose
+a CPU or GPU profile and to release the speech model before loading a summary model.
 
 ## Failure behavior
 
 - missing Semantic ASR dependency: fall back to current faster-whisper final pass and mark the
   result `legacy-unfused`;
-- uncalibrated reranker: reorder only, never inject into fusion;
-- unavailable second ear: continue with provisional/accepted status from existing evidence;
-- model OOM: throttle expensive stages before falling back to raw ASR;
-- cache mismatch: fail closed and recompute;
-- rights decision other than `allow`: do not run research training/export.
+- no matching calibration: `confidence` stays `null` and `selectedPosterior` is omitted; the decision
+  comes from the degeneracy and second-engine rules only;
+- unavailable second engine: continue without the disagreement check;
+- model OOM: release the model and retry with a CPU profile before falling back to raw ASR;
+- rights decision other than `allow`: do not run training or export.
 
 ## Product API shape
 
@@ -97,27 +87,31 @@ A minimal bridge result should include:
   "decision": "accepted",
   "observedEvidenceSha256": "...",
   "selectedPosterior": 0.0,
+  "selectedPosteriorKind": "calibrated-minimum-over-windows",
   "segments": [],
   "diagnostics": {},
   "engine": "semantic-asr",
-  "engineRevision": "..."
+  "engineRevision": "...",
+  "asrEngine": {}
 }
 ```
 
-`selectedPosterior` is omitted or explicitly uncalibrated unless a matching calibration artifact is
-loaded.
+`KoemoTranscriber.bridge_result(result)` builds this object. `selectedPosterior` is present only when
+a matching calibration was applied; it is then the lowest calibrated window confidence and
+`selectedPosteriorKind` is `"calibrated-minimum-over-windows"`. `diagnostics` carries
+`provisionalWindowCount`, `engineDigest` and the wall-clock `timing`, and `asrEngine` names the
+pinned engine and model.
 
 ## Migration sequence
 
 1. Add an optional `SemanticASRBridge` without changing the default Koemo path.
 2. Run both engines on the same saved WAVs and compare outputs offline.
-3. Use the deployment gate and meeting-domain benchmark.
+3. Compare them with `semantic-asr eval report` on a rights-cleared meeting-domain set.
 4. Enable Semantic ASR behind a settings flag.
 5. Make it default only after the target-machine acceptance criteria pass.
 6. Remove duplicated MoraWeave/Semantic ASR core code after compatibility is demonstrated.
 
 ## Privacy
 
-The core can run entirely locally. A local OpenAI-compatible or Ollama teacher remains loopback-only.
-Remote summary/chat providers are separate Koemo opt-ins and do not change the provenance of the
+The core runs entirely locally once the pinned model is on disk. Remote summary/chat providers are separate Koemo opt-ins and do not change the provenance of the
 observed transcript.

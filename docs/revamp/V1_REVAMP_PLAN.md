@@ -159,6 +159,7 @@ src/semantic_asr/
 ### 3.6 信頼度と状態
 
 - エンジン・プロファイル別に、未使用のデータで温度スケーリングかロジスティック校正を行います。校正していないものは `uncalibrated` と明示します。
+- 校正が適用される範囲は、エンジンのダイジェストと、要求の設定（言語、プロンプト、hotwords、beam など）と窓の切り方（窓長、重なり、VAD）をまとめたスコープのダイジェストの 2 つで決めます。信頼度の値と校正のパラメータは証拠ハッシュに含めます（PR-3 で追加）。
 - `accepted` と `provisional` の判定規則は、校正済みのしきい値、2 エンジンの不一致、loop guard、VAD の境界から決めます。
 - 2 エンジンの一致を確率としては扱いません。
 
@@ -220,7 +221,7 @@ v1.0 の中核には入れません。将来入れる場合も、対象は norma
 | 保留（PR-7 で判断） | 2 | 1,111 | `realtime_reazon`, `realtime_refine` |
 | **アーカイブ（削除）** | **85** | **27,132** | 下記 |
 
-アーカイブ対象（`v0.2-archive` タグから `git show v0.2-archive:<path>` で取り出せます）：
+アーカイブ対象（ブランチ `archive/v0.2` から `git show origin/archive/v0.2:<path>` で取り出せます。PR-3 の注記を参照）：
 
 - deliberation・lattice 系：`document_deliberation/`（15 ファイル）、`longform_deliberation`、`semantic_deliberation`、`global_deliberation`、`multilevel_lattice`、`deliberation_lattice`、`deliberation_evidence`、`semantic_lattice`、`global_scorer`、`document_scorer`、`sequence_scorers`、`sequence_scoring`
 - リランク・統合・MBR 系：`rerankers`、`reranking`、`progressive_reranking`、`offline_rerank`、`cascade`、`mbr`、`adaptive`、`fusion`、`fusion_io`、`learned_fusion`、`risk_control`、`frozen_consensus`、`candidate_pool`、`enrichment`、`guarded_ger`
@@ -238,6 +239,16 @@ v1.0 の中核には入れません。将来入れる場合も、対象は norma
 - 削除した理由と復元方法は `docs/revamp/ARCHIVE.md` に記録します。
 
 ※ 行数は 1 ファイルずつ確認していますが、削除の前に PR-1 の互換テストと PR-2 の比較で、既定経路が壊れていないことを確認します。
+
+**PR-3 での実施結果（2026-12-07 追記）**：削除の一覧と取り出し方は [アーカイブ記録](ARCHIVE.md) にあります。計画との違いは次のとおりです。
+
+- タグ `v0.2-archive` は作業環境から作成できませんでした。アーカイブはブランチ `archive/v0.2`（commit `30b9873`）に残しています。タグが必要ならオーナーが同じ commit に付けます。
+- `evaluation`、`benchmark`、`local_accuracy` は移動せず、PR-1 で新設した `eval/` に置き換えました。`rights` は `eval/` へ移さず、そのまま残しています。
+- `japanese` は `kana.py` と `normalize/japanese.py` に、`hayamimi_itn` は `normalize/numbers.py` に置き換え、互換用の中継モジュールも削除しました。
+- `context_catalog` の読みキーは v0.2 と同じになるよう、除外する文字を引き継ぎました（カタログの digest は変わりません）。
+- `*.semantic-asr.json` は `semantic-asr-longform-evidence-v3`（camelCase）に変わりました。フィールド追加だけにする方針（§3.10）から外れますが、公開 API の結果（`TranscriptResult.as_dict()` と `*.transcript.json`）と Koemo 連携の形式は維持しています。
+- `realtime_reazon` と `realtime_refine` は残し、それを動かすスクリプト（削除した adapter に依存）は削除しました。
+- スクリプトは 21 本、ワークフローは 11 本を削除しました（計画時の数え方との差は、残す 2 本ずつを含めたかどうかです）。
 
 ### 3.12 段階 PR
 
@@ -277,7 +288,7 @@ AGENTS.md の原則に従い、ファイルの移動・削除の PR（PR-3）と
 | fusion を外すと既定の出力が変わる | PR-2 で新旧を比べて差を報告する。v1.0 をメジャーバージョンとして明示し、CHANGELOG に記載する |
 | CI でモデルのダウンロードが必要になる | CI はモデル不要のまま。エンジンは偽物でテストし、実音声はローカルか self-hosted で実行して記録する |
 | モデルのライセンス | 各モデルカードを確認して権利レジストリに登録する。DeNA 版は記載が食い違うため、確認するまで `review` にする |
-| 研究成果が見つけにくくなる | `v0.2-archive` タグと `docs/revamp/ARCHIVE.md` に、削除した理由・計測結果・復元コマンドを残す |
+| 研究成果が見つけにくくなる | ブランチ `archive/v0.2`（タグ `v0.2-archive` はオーナーが作成）と `docs/revamp/ARCHIVE.md` に、削除した理由・計測結果・復元コマンドを残す |
 | 外部の数値が自己申告である | 既定の決定は自前の固定評価（PR-6）だけで行う |
 
 ### 3.15 v1.0 の完了条件

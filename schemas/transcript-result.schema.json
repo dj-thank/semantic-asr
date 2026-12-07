@@ -1,69 +1,133 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://semantic-asr.invalid/schemas/transcript-result.schema.json",
-  "title": "Semantic ASR long-form result",
+  "$id": "https://github.com/dj-thank/semantic-asr/schemas/transcript-result.schema.json",
+  "title": "Semantic ASR long-form result (<stem>.semantic-asr.json)",
+  "description": "Evidence schema semantic-asr-longform-evidence-v3. Observed text is the engine's selected hypothesis; normalized text is a separate derivative bound to the observed evidence hash. 'accepted' means no doubt rule fired; it is not a probability.",
   "type": "object",
   "required": [
-    "source_name",
-    "source_audio_sha256",
-    "duration_ms",
-    "observed_text",
-    "normalized_text",
+    "schema",
+    "sourceName",
+    "sourceAudioSha256",
+    "durationMs",
+    "observedText",
+    "normalizedText",
+    "evidenceSha256",
     "segments",
-    "evidence_sha256",
-    "diagnostics"
+    "diagnostics",
+    "contract"
   ],
   "properties": {
-    "source_name": { "type": "string", "minLength": 1 },
-    "source_audio_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-    "duration_ms": { "type": "integer", "minimum": 1 },
-    "observed_text": { "type": "string" },
-    "normalized_text": { "type": "string" },
-    "evidence_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-    "segments": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["window", "observed", "normalized", "diagnostics"],
-        "properties": {
-          "window": {
-            "type": "object",
-            "required": ["index", "start_ms", "end_ms"],
-            "properties": {
-              "index": { "type": "integer", "minimum": 0 },
-              "start_ms": { "type": "integer", "minimum": 0 },
-              "end_ms": { "type": "integer", "minimum": 1 }
-            }
-          },
-          "observed": {
-            "type": "object",
-            "required": ["text", "selected_candidate_id", "evidence_sha256", "decision"],
-            "properties": {
-              "text": { "type": "string" },
-              "selected_candidate_id": { "type": "string" },
-              "evidence_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "decision": { "enum": ["accepted", "provisional"] }
-            },
-            "additionalProperties": true
-          },
-          "normalized": {
-            "type": "object",
-            "required": ["text", "observed_evidence_sha256", "mode"],
-            "properties": {
-              "text": { "type": "string" },
-              "observed_evidence_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "mode": { "enum": ["deterministic", "rank-only", "guarded-rewrite"] },
-              "semantic_change_warnings": { "type": "array", "items": { "type": "string" } }
-            },
-            "additionalProperties": true
-          },
-          "diagnostics": { "type": "object" }
-        },
-        "additionalProperties": true
+    "schema": {"const": "semantic-asr-longform-evidence-v3"},
+    "sourceName": {"type": "string", "minLength": 1},
+    "sourceAudioSha256": {"$ref": "#/$defs/sha256"},
+    "durationMs": {"type": "integer", "minimum": 1},
+    "observedText": {"type": "string"},
+    "normalizedText": {"type": "string"},
+    "evidenceSha256": {"$ref": "#/$defs/sha256"},
+    "segments": {"type": "array", "items": {"$ref": "#/$defs/segment"}},
+    "diagnostics": {
+      "type": "object",
+      "required": ["engine", "engineDigest", "policy", "settings", "windowCount", "provisionalWindowCount", "calibrationApplied", "calibrationScopeMatched", "calibrationScopeDigest", "timing"],
+      "properties": {
+        "engine": {"$ref": "#/$defs/engine"},
+        "engineDigest": {"$ref": "#/$defs/sha256"},
+        "windowCount": {"type": "integer", "minimum": 0},
+        "provisionalWindowCount": {"type": "integer", "minimum": 0},
+        "calibrationApplied": {"type": "boolean", "description": "True only when at least one window received a calibrated confidence."},
+        "calibrationScopeMatched": {"type": "boolean"},
+        "calibrationScopeDigest": {"$ref": "#/$defs/sha256"},
+        "timing": {
+          "type": "object",
+          "required": ["kind", "totalMs", "realTimeFactor"],
+          "properties": {
+            "kind": {"const": "wall-clock-ms-not-evidence"},
+            "totalMs": {"type": "number", "minimum": 0},
+            "realTimeFactor": {"type": "number", "minimum": 0}
+          }
+        }
       }
     },
-    "diagnostics": { "type": "object" },
-    "contract": { "type": "object" }
+    "contract": {
+      "type": "object",
+      "required": ["observedImmutable", "observedEvidenceSha256", "normalizationSeparate", "sourcePathExported"],
+      "properties": {
+        "observedImmutable": {"const": true},
+        "observedEvidenceSha256": {"$ref": "#/$defs/sha256"},
+        "normalizationSeparate": {"const": true},
+        "sourcePathExported": {"const": false}
+      }
+    }
   },
-  "additionalProperties": true
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "engine": {
+      "type": "object",
+      "required": ["engine", "model", "revision", "artifact_sha256", "runtime", "pinned"],
+      "properties": {
+        "engine": {"type": "string", "minLength": 1},
+        "model": {"type": "string", "minLength": 1, "not": {"pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\|~)"}},
+        "revision": {"type": ["string", "null"], "pattern": "^[a-f0-9]{40}$"},
+        "artifact_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
+        "pinned": {"type": "boolean"}
+      }
+    },
+    "segment": {
+      "type": "object",
+      "required": ["window", "observed", "normalized", "diagnostics"],
+      "properties": {
+        "window": {
+          "type": "object",
+          "required": ["index", "start_ms", "end_ms"],
+          "properties": {
+            "index": {"type": "integer", "minimum": 0},
+            "start_ms": {"type": "integer", "minimum": 0},
+            "end_ms": {"type": "integer", "minimum": 1}
+          }
+        },
+        "observed": {
+          "type": "object",
+          "required": ["schema", "text", "selectedRank", "hypotheses", "engine", "policy", "windowStartMs", "windowEndMs", "sourceAudioSha256", "decision", "reasons", "selectionRule", "evidenceSha256"],
+          "properties": {
+            "schema": {"const": "semantic-asr-observed-v1"},
+            "text": {"type": "string"},
+            "selectedRank": {"type": ["integer", "null"], "minimum": 1},
+            "hypotheses": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["text", "rank", "scoreKind"],
+                "properties": {
+                  "rank": {"type": "integer", "minimum": 1},
+                  "scoreKind": {"enum": ["log-likelihood", "length-normalized-log-likelihood", "unscored"]}
+                }
+              }
+            },
+            "decision": {"enum": ["accepted", "provisional"]},
+            "reasons": {"type": "array", "items": {"type": "string"}},
+            "selectionRule": {"const": "engine-top1-v1"},
+            "evidenceSha256": {"$ref": "#/$defs/sha256"}
+          }
+        },
+        "normalized": {
+          "type": "object",
+          "required": ["text", "observedEvidenceSha256", "mode", "steps", "semanticChangeWarnings"],
+          "properties": {
+            "text": {"type": "string"},
+            "observedEvidenceSha256": {"$ref": "#/$defs/sha256"},
+            "mode": {"const": "deterministic"},
+            "steps": {"type": "array", "items": {"type": "string"}},
+            "semanticChangeWarnings": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "diagnostics": {
+          "type": "object",
+          "required": ["hypothesisCount", "decision", "reasons", "confidence", "confidenceStatus"],
+          "properties": {
+            "confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+            "confidenceStatus": {"enum": ["calibrated", "uncalibrated"]}
+          }
+        }
+      }
+    }
+  }
 }

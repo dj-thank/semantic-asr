@@ -16,9 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .candidate_pool import lenient_surface_key
-from .contracts import canonical_json, sha256_json
-from .japanese import mora_sequence, to_katakana
+from .kana import lenient_key as lenient_surface_key
+from .kana import mora_sequence, to_katakana
+from .transcript import canonical_json, sha256_json
 
 CONTEXT_CATALOG_SCHEMA_VERSION = 1
 _MAX_ENTRY_COUNT = 100_000
@@ -101,8 +101,15 @@ def _similarity(query: str, candidate: str, *, phonetic: bool = False) -> tuple[
     return multiplier * fuzzy, f"{prefix}-fuzzy"
 
 
+# v0.2 dropped these from readings (iteration and voicing marks); keep catalog keys stable.
+_DROPPED_FROM_READING = frozenset(
+    [chr(code) for code in range(0x3097, 0x309F)] + ["\uff9e", "\uff9f"]
+)
+
+
 def _reading_key(value: str) -> str:
-    return "".join(mora_sequence(to_katakana(value)))
+    key = "".join(mora_sequence(to_katakana(value)))
+    return "".join(character for character in key if character not in _DROPPED_FROM_READING)
 
 
 @dataclass(frozen=True, slots=True)
