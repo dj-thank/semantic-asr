@@ -39,7 +39,22 @@ asr = [
 ]
 qwen = [
   "qwen-asr>=0.0.6,<0.1",
-  "librosa>=0.10",
+  "huggingface-hub>=0.24",
+  "numpy>=1.26",
+]
+# Haas-ja: Linux + NVIDIA GPU only (Triton kernels). Pinned to the audited upstream commit.
+haas = [
+  "haas-asr @ git+https://github.com/third-intelligence/Haas-ASR.git@acc614f68769dcbfae9dba96b48439c4a66295af",
+  "huggingface-hub>=0.24",
+  "numpy>=1.26",
+]
+# llm-jp-4-8b speech LLM: own environment (Python >= 3.12, Transformers 4.51.0 pinned upstream;
+# conflicts with the phonetic and rerank extras). Pinned to the audited reference commit.
+llmjp-speech = [
+  "ja-speech-llm @ git+https://github.com/Atotti/ja-speech-llm.git@b04d5061e4ccb68f8955a2af9483c143a860d6d0 ; python_version >= '3.12'",
+  "transformers==4.51.0",
+  "huggingface-hub>=0.24",
+  "numpy>=1.26",
 ]
 public-data = [
   "datasets>=2.20",
