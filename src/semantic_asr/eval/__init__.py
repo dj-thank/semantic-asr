@@ -9,6 +9,9 @@ Nothing in this package selects or rewrites a transcript. It measures:
 * unsupported output: non-speech hallucination, masked-content recovery and
   reproduction of known reference errors,
 * paired, group-clustered bootstrap comparisons between systems.
+
+:mod:`semantic_asr.eval.bench` measures cost instead (per-stage wall clock,
+real-time factor, peak memory) of a transcriber the caller constructs.
 """
 
 from .bootstrap import PairedComparison, paired_bootstrap

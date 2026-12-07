@@ -130,7 +130,8 @@ src/semantic_asr/
 | whisper | large-v3-turbo（固定） | faster-whisper / CT2 | 現在の既定。比較の基準。N-best が出せる | PR-2（移植） |
 | reazon | reazonspeech-k2-v2 | sherpa-onnx | CPU 向けに軽い | PR-2（移植） |
 | parakeet | `nvidia/parakeet-tdt_ctc-0.6b-ja`、DeNA 版 | sherpa-onnx または NeMo | 高速 | PR-2（移植）、PR-4（DeNA 版） |
-| haas | `0x3/Haas-ja-v1.0`、DeNA 版 | 公式パッケージまたは NeMo | 公開モデル中で strict CER が上位（自己申告）。語彙ブーストあり | PR-4 |
+| haas | `third-intelligence/Haas-ja-v1.0`、`dena-ai/Haas-ja-v1.0-dialogue` | 公式パッケージ `haas-asr`（NeMo、NVIDIA GPU のみ） | 公開モデル中で strict CER が上位（自己申告）。語彙ブーストあり | PR-2（前倒し） |
+| llmjp-speech | `Atotti/llm-jp-4-8b-speech-asr` | `speech_llm_ja`（transformers 4.51 固定、別環境） | 日本語 LLM ベースの音声LLM。ReazonSpeech の正規化 CER 7.15%（作者計測） | PR-2（前倒し） |
 | qwen3-asr | `Qwen/Qwen3-ASR-1.7B` / 0.6B と ForcedAligner | qwen-asr | 文脈プロンプト、強制アライメント、自前 LoRA の実績 | PR-4 |
 | nemotron-streaming | `nvidia/nemotron-3.5-asr-streaming-0.6b`、`dena-ai/...-ja-dialogue` | NeMo | ストリーミングと相づち対応 | PR-7 |
 | nemotron-transcribe | Nemotron 3.5 Transcribe | NeMo / vLLM | 逐語プロンプトと用語の指定。大型なので研究用 GPU で使う | 任意 |
@@ -287,3 +288,17 @@ AGENTS.md の原則に従い、ファイルの移動・削除の PR（PR-3）と
 - 評価基盤で、3 エンジン以上について次を出し、v0.2 の既定とブートストラップで比較した報告がある：strict / flex / kana CER、固有名詞 F1、相づち・フィラー、非音声での幻聴、数字マスク、RTF。
 - 既定プロファイルが、事前に決めた基準で選ばれている。
 - エンジニアリングの完了、実験の完了、既定への採用承認を、別々に記録している。
+
+### 3.16 コスト最適化の取り込み（2026-12-07 追記）
+
+v0.2 向けに出された最適化の提案（起動、推論とキャッシュ、リアルタイム応答、候補の多様性と計算予算）を、v1 のどこで扱うかの対応表です。v0.2 の該当ファイル（`mbr.py`、`rerankers.py`、`candidate_pool.py`、`adaptive.py`、`cache.py`、adapter 群）は PR-3 で削除するため、それ自体の高速化はせず、考え方だけを v1 に移します。
+
+| 提案 | v1 での扱い | 時期 |
+|---|---|---|
+| CLI の遅延 import（#32） | CLI は `run`、`eval`、`engines`、`demo`、`rights` に統合し、サブコマンドが決まってから対象モジュールを読み込みます。中核、エンジン一覧、プロファイルを読み込んでも ML ランタイム（torch、transformers、faster-whisper、sherpa-onnx、numpy など）を読み込まないことをテストで確認します。 | PR-2 で中核に試験を追加。PR-3 で `import semantic_asr` と `--help` に広げ、読み込むモジュールを 15 以下にする |
+| Semantic MBR の O(K²) 計算 | v1 は MBR を使いません（選択規則は `engine-top1-v1`）。N-best は、寛容キーでまとめた O(K) のクラス事後分布（信頼度の特徴量）にだけ使います。 | PR-2 で対応済み |
+| 段階別の計測（1 / 10 / 60 分、p50 / p95、RTF、RAM / VRAM） | すべての結果の `diagnostics.timing` に、音声の準備、VAD、デコード、第 2 エンジン、正規化の壁時計時間、RTF、窓ごとのデコード時間の p50 / p95 を記録します。証拠ハッシュには入れないため、同じ音声とエンジンからは同じ証拠が再現します。`semantic_asr.eval.bench.benchmark()` は、複数の録音を反復して集計し、ピーク RSS と（torch が読み込み済みなら）CUDA のピークも報告します。 | PR-2 で追加。CLI の `eval bench` は PR-3、実機の測定は PR-6 |
+| モデルの revision に結び付けたキャッシュ（#39） | v0.2 の `EvidenceCache` は削除します。代わりに、窓単位の仮説キャッシュを opt-in で用意します。キーはエンジンの digest（モデルの commit または SHA-256 を含む）、方針の identity、窓の音声の SHA-256 です。校正の当てはめや閾値の探索で、同じ窓を何度もデコードしないためのものです。キーが合わなければ使わずに再計算します。 | PR-4 / PR-5 |
+| beam を一律に広げず、縮退したときだけ広げる（#39、#71） | v1 の whisper エンジンは、最良経路がループ判定に掛かったときだけ温度のフォールバックを実行します。既定は beam 5（`cpu-ja-v1`）です。beam 12（`cpu-ja-quality-v1`）を残すかどうかは、PR-6 の比較で CER と RTF の両方を測ってから決めます。 | 仕組みは PR-2 で実装済み。採否は PR-6 |
+| realtime の second-pass をワーカーに分ける（#66） | ライブのプレビュー表示は Koemo が持ちます。`realtime_reazon` と `realtime_refine` は PR-7 で判断し、残す場合は、確定出力の経路から second-pass の再デコードを切り離すことを条件にします。 | PR-7 |
+| Whisper 実装の統合と依存の整理（#27） | 5 ファイルに分かれていたデコード、30 秒の padding、ループ判定、provenance を `engines/whisper.py` の 1 ファイルにまとめました。extras はエンジンごとに分け、Transformers の版がぶつかるもの（`llmjp-speech` は 4.51.0 固定）は別環境が必要だと明記します。 | PR-2 で統合。旧ファイルの削除は PR-3 |

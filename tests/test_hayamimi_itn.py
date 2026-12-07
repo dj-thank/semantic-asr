@@ -37,7 +37,7 @@ goal is staying conservative (leave ambiguous/idiomatic text alone).
 
 import pytest
 
-from semantic_asr import hayamimi_itn as itn_cjk
+from semantic_asr.normalize import numbers as itn_cjk
 
 
 @pytest.mark.parametrize(
