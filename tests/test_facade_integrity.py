@@ -24,12 +24,13 @@ from semantic_asr.api import (
     load_transcriber,
     transcribe,
 )
-from semantic_asr.confidence import PlattCalibration, policy_digest
+from semantic_asr.confidence import PlattCalibration
 from semantic_asr.engines.base import EngineCapabilities, Hypothesis
 from semantic_asr.engines.scripted import ScriptedEngine
 from semantic_asr.engines.whisper import LoopGuard
 from semantic_asr.profiles import runtime_profile
 from semantic_asr.transcriber import Transcriber
+from semantic_asr.vad import EnergyVAD
 
 SCORED = EngineCapabilities(
     n_best=True, hotwords=True, score_kind="length-normalized-log-likelihood", languages=()
@@ -86,6 +87,7 @@ def actual_result(tmp_path: Path) -> tuple[TranscriptResult, Path]:
         {"normalized": "改変"},
         {"start_ms": 1},
         {"end_ms": 999},
+        {"confidence": 0.99},
     ],
 )
 def test_facade_cannot_relabel_verified_segment_state(
@@ -114,12 +116,12 @@ def measured_runtime(**engine_options: Any) -> Transcriber:
 
 
 def scope_of(transcriber: Transcriber, **policy: Any) -> dict[str, str]:
-    """The (engine digest, policy digest) a transcription with ``policy`` would run under."""
+    """The (engine digest, scope digest) a transcription with ``policy`` would run under."""
 
     return {
         "engine_digest": transcriber.engine.identity.digest,
-        "policy_digest": policy_digest(
-            transcriber.policy(**{"language": "ja", **policy}).identity()
+        "scope_digest": transcriber.calibration_scope_digest(
+            transcriber.policy(**{"language": "ja", **policy})
         ),
     }
 
@@ -232,3 +234,79 @@ def test_calibration_applies_end_to_end_only_in_its_exact_scope(tmp_path: Path) 
         assert result.diagnostics["calibrationApplied"] is False
         assert [segment.confidence for segment in result.segments] == [None]
         assert {s.diagnostics["confidenceStatus"] for s in result.segments} == {"uncalibrated"}
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("window_ms", 20_000),
+        ("overlap_ms", 2_000),
+        ("vad", "toggle"),
+    ],
+)
+def test_modified_segmentation_cannot_inherit_measured_confidence(name: str, value: Any) -> None:
+    """Window length, overlap and VAD decide which audio each window holds."""
+
+    transcriber = measured_runtime()
+    calibration = measured_calibration(transcriber)
+    if value == "toggle":
+        value = EnergyVAD() if transcriber.vad is None else None
+    setattr(transcriber, name, value)
+    assert not calibration.eligible(**scope_of(transcriber))
+
+
+def test_matching_scope_without_a_path_likelihood_is_not_applied(tmp_path: Path) -> None:
+    """A scored engine without a sequence log-likelihood has no posterior to calibrate."""
+
+    audio = _wav(tmp_path / "clip.wav", 1.0)
+    engine = ScriptedEngine(
+        [
+            Hypothesis(
+                "はい。",
+                1,
+                score=-0.1,
+                score_kind="length-normalized-log-likelihood",
+                score_domain="fixture",
+            )
+        ],
+        capabilities=SCORED,
+    )
+    calibration = measured_calibration(load_transcriber(engine=engine))
+    result = transcribe(audio, transcriber=load_transcriber(engine=engine, calibration=calibration))
+    assert result.diagnostics["calibrationScopeMatched"] is True
+    assert result.diagnostics["calibrationApplied"] is False
+    assert result.provenance["calibrationApplied"] is False
+    assert [segment.confidence for segment in result.segments] == [None]
+    result.verify()
+
+
+def test_confidence_and_calibration_flag_are_bound_to_the_evidence(tmp_path: Path) -> None:
+    audio = _wav(tmp_path / "clip.wav", 1.0)
+    engine = _scored_engine()
+    calibration = measured_calibration(load_transcriber(engine=engine))
+    result = transcribe(audio, transcriber=load_transcriber(engine=engine, calibration=calibration))
+    result.verify()
+    longform = result.longform
+    segment = longform.segments[0]
+
+    def with_diagnostics(**changes: Any) -> Any:
+        changed = replace(segment, diagnostics={**segment.diagnostics, **changes})
+        return replace(longform, segments=(changed, *longform.segments[1:]))
+
+    with pytest.raises(ValueError, match="hash"):
+        with_diagnostics(confidence=0.999).verify()
+    with pytest.raises(ValueError, match="probability"):
+        with_diagnostics(confidence=1.5).verify()
+    with pytest.raises(ValueError, match="calibrated"):
+        with_diagnostics(confidenceStatus="uncalibrated").verify()
+    with pytest.raises(ValueError, match="calibrationApplied"):
+        with_diagnostics(confidence=None, confidenceStatus="uncalibrated").verify()
+    with pytest.raises(ValueError, match="calibrationApplied"):
+        replace(
+            longform, diagnostics={**longform.diagnostics, "calibrationApplied": False}
+        ).verify()
+    with pytest.raises(ValueError, match="calibrationApplied"):
+        replace(result, provenance={**result.provenance, "calibrationApplied": False}).verify()
+    settings = {**longform.diagnostics["settings"], "calibration": None}
+    with pytest.raises(ValueError, match="hash"):
+        replace(longform, diagnostics={**longform.diagnostics, "settings": settings}).verify()

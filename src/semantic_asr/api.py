@@ -234,14 +234,19 @@ class TranscriptResult:
                 raise ValueError(f"facade {name} does not match verified long-form evidence")
         expected = _segments(self.longform)
         if tuple(
-            (s.index, s.start_ms, s.end_ms, s.observed, s.normalized, s.status)
+            (s.index, s.start_ms, s.end_ms, s.observed, s.normalized, s.status, s.confidence)
             for s in self.segments
         ) != tuple(
-            (s.index, s.start_ms, s.end_ms, s.observed, s.normalized, s.status) for s in expected
+            (s.index, s.start_ms, s.end_ms, s.observed, s.normalized, s.status, s.confidence)
+            for s in expected
         ):
             raise ValueError("facade segments do not match long-form evidence")
         if self.utterances != utterances_from_segments(self.longform, self.segments):
             raise ValueError("facade utterances do not match observed evidence")
+        if self.provenance.get("calibrationApplied", False) != self.longform.diagnostics.get(
+            "calibrationApplied", False
+        ):
+            raise ValueError("facade calibrationApplied does not match long-form evidence")
 
     def as_dict(self) -> dict[str, Any]:
         self.verify()

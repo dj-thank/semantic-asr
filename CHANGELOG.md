@@ -15,8 +15,12 @@ written file set are kept compatible; see `docs/revamp/V1_REVAMP_PLAN.md` and
 - Observed and normalized transcripts are separate hashed evidence; normalization is
   deterministic and reports semantic-change warnings. Long-form evidence schema is now
   `semantic-asr-longform-evidence-v3` (camelCase JSON, `schemas/transcript-result.schema.json`).
-- Confidence is `None` unless a `PlattCalibration` matching the engine and policy
-  digests is supplied; the v0.2 calibration is not carried over.
+- Confidence is `None` unless a `PlattCalibration` matching the engine digest and the
+  calibration scope digest (request policy plus window length, overlap and VAD) is
+  supplied; the v0.2 calibration is not carried over. Window confidences, their status
+  and the calibration parameters are bound into the evidence hash, `verify()` rejects a
+  relabelled confidence, and `calibrationApplied` is true only when a window actually
+  received a calibrated confidence.
 - Added wall-clock stage timings and the real-time factor to every result (outside the
   evidence hash) and `semantic-asr eval bench` / `semantic_asr.eval.bench.benchmark()`.
 - The CLI is now `run`, `eval report`, `eval bench`, `engines`, `demo` and `rights`; each

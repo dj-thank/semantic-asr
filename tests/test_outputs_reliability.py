@@ -18,10 +18,12 @@ import pytest
 
 import semantic_asr.outputs as outputs
 from semantic_asr.api import RuntimeProfile, TranscriptResult, transcribe
-from semantic_asr.engines.base import EngineCapabilities, Hypothesis
+from semantic_asr.confidence import PlattCalibration
+from semantic_asr.engines.base import EngineCapabilities, Hypothesis, TranscriptionPolicy
 from semantic_asr.engines.scripted import ScriptedEngine
+from semantic_asr.normalize import join_timed_fragments
 from semantic_asr.outputs import atomic_write, write_outputs
-from semantic_asr.transcriber import EVIDENCE_SCHEMA, Transcriber
+from semantic_asr.transcriber import EVIDENCE_SCHEMA, Transcriber, plan_windows
 
 SPOKEN = "昨日学校を行きました。"
 FLUENT = "昨日学校に行きました。"
@@ -197,3 +199,71 @@ def test_outputs_redact_absolute_source_path(tmp_path: Path) -> None:
         for path in absolute:
             assert path not in text, (name, path)
         assert "private-directory" not in text, name
+
+
+# --- joining, evidence binding and argument bounds (rest of v0.2 test_runtime_reliability) ---
+
+
+@pytest.mark.parametrize("second_start", [1000, 1100])
+def test_equal_text_is_not_evidence_of_temporal_overlap(second_start: int) -> None:
+    assert (
+        join_timed_fragments([(0, 1000, "はい。"), (second_start, 2000, "はい。")])
+        == "はい。はい。"
+    )
+
+
+def test_temporally_overlapping_prefix_can_still_be_joined() -> None:
+    assert (
+        join_timed_fragments([(0, 1000, "今日は学校"), (800, 1800, "学校です")]) == "今日は学校です"
+    )
+
+
+def test_window_retiming_and_normalization_metadata_are_bound(tmp_path: Path) -> None:
+    result, _ = actual_result(tmp_path)
+    longform = result.longform
+    segment = longform.segments[0]
+    # v1 rejects a retimed window before the root hash: the observed evidence
+    # carries its own window bounds and no longer matches.
+    retimed = replace(segment, window=replace(segment.window, end_ms=999))
+    with pytest.raises(ValueError, match="window"):
+        replace(longform, segments=(retimed, *longform.segments[1:])).verify()
+    warned = replace(
+        segment,
+        normalized=replace(segment.normalized, semantic_change_warnings=("tampered provenance",)),
+    )
+    with pytest.raises(ValueError, match="hash"):
+        replace(longform, segments=(warned, *longform.segments[1:])).verify()
+
+
+@pytest.mark.parametrize("bad", [True, 1.2, float("nan")])
+def test_window_and_decoder_integer_bounds_are_strict(bad: object) -> None:
+    for build in (
+        lambda: plan_windows(bad),
+        lambda: RuntimeProfile(name="bad", description="", window_ms=bad),
+        lambda: TranscriptionPolicy(beam_size=bad),
+    ):
+        with pytest.raises((TypeError, ValueError)):
+            build()
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), True])
+def test_nonfinite_decode_values_and_calibration_are_rejected(bad: object) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        RuntimeProfile(name="bad", description="", patience=bad)
+    with pytest.raises((TypeError, ValueError)):
+        PlattCalibration(bad, 0.0, engine_digest="a" * 64, scope_digest="b" * 64)
+    with pytest.raises((TypeError, ValueError)):
+        PlattCalibration(1.0, 0.0, engine_digest="a" * 64, scope_digest="b" * 64).apply(bad)
+
+
+def test_zero_duration_is_not_treated_as_an_omitted_argument(tmp_path: Path) -> None:
+    _, audio = actual_result(tmp_path)
+    with pytest.raises(ValueError, match="duration_ms"):
+        transcribe(audio, duration_ms=0, engine=ScriptedEngine(["はい"]))
+
+
+def test_extreme_calibration_saturates_without_overflow() -> None:
+    extreme = PlattCalibration(1000.0, 0.0, engine_digest="a" * 64, scope_digest="b" * 64)
+    assert extreme.apply(0.01) == pytest.approx(0.0)
+    assert extreme.apply(0.99) == pytest.approx(1.0)
+    assert 0.0 <= extreme.apply(0.0) <= 1.0 and 0.0 <= extreme.apply(1.0) <= 1.0

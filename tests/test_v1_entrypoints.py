@@ -12,7 +12,7 @@ import pytest
 
 import semantic_asr
 from semantic_asr import api, cli
-from semantic_asr.confidence import PlattCalibration, policy_digest
+from semantic_asr.confidence import PlattCalibration
 from semantic_asr.engines.base import EngineCapabilities, Hypothesis, TimedSpan
 from semantic_asr.engines.scripted import ScriptedEngine
 from semantic_asr.koemo_bridge import KoemoTranscriber
@@ -178,7 +178,7 @@ def test_koemo_transcriber_is_warm_releasable_and_bridges(tmp_path: Path) -> Non
         1.0,
         0.0,
         engine_digest=engine.identity.digest,
-        policy_digest=policy_digest(transcriber.policy(language="ja").identity()),
+        scope_digest=transcriber.calibration_scope_digest(transcriber.policy(language="ja")),
     )
     calibrated = KoemoTranscriber(engine=engine, calibration=calibration)
     payload = KoemoTranscriber.bridge_result(calibrated.transcribe(audio))

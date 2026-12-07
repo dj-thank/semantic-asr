@@ -15,7 +15,7 @@ import wave
 from pathlib import Path
 
 import semantic_asr
-from semantic_asr.confidence import PlattCalibration, policy_digest
+from semantic_asr.confidence import PlattCalibration
 from semantic_asr.engines.base import EngineCapabilities, Hypothesis
 from semantic_asr.engines.scripted import ScriptedEngine
 from semantic_asr.koemo_bridge import (
@@ -117,9 +117,9 @@ def _payloads(tmp_path: Path) -> tuple[dict, dict]:
     audio = _wav(tmp_path / "meeting.wav", 2.0)
     engine = _engine()
     uncalibrated = KoemoTranscriber.bridge_result(KoemoTranscriber(engine=engine).transcribe(audio))
-    scope = semantic_asr.load_transcriber(engine=engine).policy(language="ja").identity()
+    scope = semantic_asr.load_transcriber(engine=engine).calibration_scope_digest()
     calibration = PlattCalibration(
-        1.0, 0.0, engine_digest=engine.identity.digest, policy_digest=policy_digest(scope)
+        1.0, 0.0, engine_digest=engine.identity.digest, scope_digest=scope
     )
     calibrated = KoemoTranscriber.bridge_result(
         KoemoTranscriber(engine=engine, calibration=calibration).transcribe(audio)

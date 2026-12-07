@@ -27,13 +27,15 @@
     "segments": {"type": "array", "items": {"$ref": "#/$defs/segment"}},
     "diagnostics": {
       "type": "object",
-      "required": ["engine", "engineDigest", "policy", "settings", "windowCount", "provisionalWindowCount", "calibrationApplied", "timing"],
+      "required": ["engine", "engineDigest", "policy", "settings", "windowCount", "provisionalWindowCount", "calibrationApplied", "calibrationScopeMatched", "calibrationScopeDigest", "timing"],
       "properties": {
         "engine": {"$ref": "#/$defs/engine"},
         "engineDigest": {"$ref": "#/$defs/sha256"},
         "windowCount": {"type": "integer", "minimum": 0},
         "provisionalWindowCount": {"type": "integer", "minimum": 0},
-        "calibrationApplied": {"type": "boolean"},
+        "calibrationApplied": {"type": "boolean", "description": "True only when at least one window received a calibrated confidence."},
+        "calibrationScopeMatched": {"type": "boolean"},
+        "calibrationScopeDigest": {"$ref": "#/$defs/sha256"},
         "timing": {
           "type": "object",
           "required": ["kind", "totalMs", "realTimeFactor"],

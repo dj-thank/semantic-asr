@@ -80,8 +80,9 @@ calibration dataset revision
 profile digest
 ```
 
-Recalibrate after changing the model, decoder, prompt or hotword policy. A calibration is applied only when
-its engine digest and policy digest match the run, so a stale one is ignored rather than reused.
+Recalibrate after changing the model, decoder, prompt or hotword policy, window length, overlap or VAD.
+A calibration is applied only when its engine digest and scope digest (request policy plus segmentation)
+match the run, so a stale one is ignored rather than reused.
 
 The feature is each window's `diagnostics.classPosterior.selected`; the label is whether the
 window's observed text matches its reference (`lenient-cer-zero`). Fit on the calibration split only:
@@ -89,22 +90,24 @@ window's observed text matches its reference (`lenient-cer-zero`). Fit on the ca
 ```python
 import semantic_asr
 from semantic_asr import PlattCalibration
-from semantic_asr.confidence import fit_platt, policy_digest
+from semantic_asr.confidence import fit_platt
 
 slope, intercept = fit_platt(features, labels)
 calibration = PlattCalibration(
     slope=slope,
     intercept=intercept,
     engine_digest=result.longform.diagnostics["engineDigest"],
-    policy_digest=policy_digest(result.longform.diagnostics["policy"]),
+    scope_digest=result.longform.diagnostics["calibrationScopeDigest"],
     fitted_on="calibration split name and revision",
     samples=len(features),
 )
 transcriber = semantic_asr.load_transcriber("cpu-ja-v1", calibration=calibration)
 ```
 
-`result` is any run of the same profile and engine; `diagnostics.calibrationApplied` on later runs
-shows whether the calibration matched.
+`result` is any run of the same profile and engine (or use `transcriber.calibration_scope_digest()`).
+On later runs `diagnostics.calibrationScopeMatched` shows whether the scope matched, and
+`diagnostics.calibrationApplied` whether any window actually received a calibrated confidence.
+Confidence values and the calibration parameters are part of the evidence hash.
 
 ## Statistical comparison
 
