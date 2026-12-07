@@ -342,14 +342,35 @@ def test_prepare_audio_arrays_and_conversion(tmp_path: Path) -> None:
         writer.setsampwidth(2)
         writer.setframerate(8_000)
         writer.writeframes(b"\x00\x00" * 8_000)
+    import importlib.util
     import shutil
 
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("ffmpeg not installed")
-    with prepare_audio(other) as converted:
-        assert converted.conversion.startswith("ffmpeg")
-        assert is_native_wav(converted.path)
-        assert abs(converted.duration_ms - 1_000) <= 5
+    if shutil.which("ffmpeg") is not None or importlib.util.find_spec("faster_whisper"):
+        with prepare_audio(other) as converted:
+            assert converted.conversion.startswith(("ffmpeg", "pyav"))
+            assert is_native_wav(converted.path)
+            assert abs(converted.duration_ms - 1_000) <= 5
+    else:
+        # Without a decoder the call fails instead of guessing one.
+        with pytest.raises(RuntimeError, match="needs ffmpeg"):
+            prepare_audio(other)
+
+
+def test_prepare_audio_refuses_without_a_decoder(tmp_path: Path, monkeypatch) -> None:
+    from semantic_asr import audio as audio_module
+
+    monkeypatch.setattr(audio_module, "_convert_with_ffmpeg", lambda source, target: False)
+    monkeypatch.setattr(audio_module, "_convert_with_pyav", lambda source, target: False)
+    other = tmp_path / "eight-k.wav"
+    with wave.open(str(other), "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(8_000)
+        writer.writeframes(b"\x00\x00" * 800)
+    before = set(tmp_path.iterdir())
+    with pytest.raises(RuntimeError, match="needs ffmpeg"):
+        prepare_audio(other)
+    assert set(tmp_path.iterdir()) == before
 
 
 def test_registry_and_profiles_load_nothing() -> None:

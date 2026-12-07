@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..revisions import resolve_hugging_face_revision, verify_artifact_sha256
+from .base import looks_like_absolute_path
 
 __all__ = ["PinnedModel", "package_version", "pin_model", "runtime_versions"]
 
@@ -58,7 +59,7 @@ def pin_model(
     if artifact_sha256 is not None:
         raise ValueError(f"artifact_sha256 needs an existing local {identifier}")
     name = str(model)
-    if Path(name).is_absolute():
+    if looks_like_absolute_path(name):
         raise FileNotFoundError(name)
     pinned = resolve_hugging_face_revision(name, revision, known_revisions or {})
     return PinnedModel(name=name, load_from=name, revision=pinned, artifact_sha256=None)

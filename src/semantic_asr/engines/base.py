@@ -19,10 +19,11 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, Literal, Protocol, runtime_checkable
 
 __all__ = [
+    "looks_like_absolute_path",
     "AudioWindow",
     "Engine",
     "EngineCapabilities",
@@ -52,6 +53,21 @@ SCORE_KINDS: frozenset[str] = frozenset(
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 MAX_WINDOW_MS = 30_000
+
+
+def looks_like_absolute_path(value: str) -> bool:
+    """True for an absolute path on any OS (POSIX, Windows drive or UNC, or ``~``).
+
+    Checked independently of the running OS, so a POSIX path recorded on
+    Windows (or a Windows path on Linux) is still refused as provenance.
+    """
+
+    text = str(value)
+    return (
+        PurePosixPath(text).is_absolute()
+        or PureWindowsPath(text).is_absolute()
+        or text.startswith(("\\", "~"))
+    )
 
 
 def digest_text(value: str | None) -> str | None:
@@ -99,7 +115,7 @@ class EngineIdentity:
     def __post_init__(self) -> None:
         if not self.engine or not self.model:
             raise ValueError("engine and model names are required")
-        if Path(self.model).is_absolute():
+        if looks_like_absolute_path(self.model):
             raise ValueError("model must be a Hub id or artifact name, not an absolute path")
         if self.revision is not None and not _COMMIT.fullmatch(self.revision):
             raise ValueError("revision must be an exact 40-character lowercase commit SHA")
