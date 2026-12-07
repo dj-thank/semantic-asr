@@ -1,3 +1,3 @@
-from .cli_root import main
+from .cli import main
 
 raise SystemExit(main())

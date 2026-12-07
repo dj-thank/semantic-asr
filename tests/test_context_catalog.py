@@ -125,3 +125,13 @@ def test_selection_controls_are_bounded() -> None:
 def test_context_query_length_is_bounded() -> None:
     with pytest.raises(ValueError, match="context query"):
         _catalog().select("長" * 1_025)
+
+
+def test_reading_keys_match_v02_for_iteration_and_voicing_marks() -> None:
+    from semantic_asr.context_catalog import _reading_key
+
+    # v0.2 dropped U+3097-U+309E and half-width voicing marks from readings.
+    assert _reading_key("いすゞ") == "イス"
+    assert _reading_key("こゝろ") == "コロ"
+    assert _reading_key("ｶﾞｷﾞ") == "ガギ"
+    assert _reading_key("キャッシュ") == "キャッシュ"

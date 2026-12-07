@@ -16,9 +16,9 @@ Only `test` supports a fresh publication-evaluation claim. `regression-exposed` 
 
 ## Baselines
 
-- faster-whisper single-best
-- faster-whisper N-best without semantic/mora fusion
-- Qwen3-ASR single transcript
+- faster-whisper large-v3-turbo with its native one-best decoding (`whisper-native-cpu-v1`)
+- the default profile (`cpu-ja-v1`)
+- every other engine profile in the comparison (`semantic-asr engines` lists them)
 - optional stronger Japanese ASR baseline permitted by licence
 
 ## Metrics
@@ -59,12 +59,13 @@ Only `test` supports a fresh publication-evaluation claim. `regression-exposed` 
 ### Efficiency
 
 - real-time factor
+- per-stage wall-clock time with p50 / p95 over windows and runs
 - peak GPU VRAM
 - peak host memory
-- cache hit rate
-- second-ear invocation rate
-- teacher invocation and abstention rate
-- information gain per added inference millisecond
+- second-engine invocation rate
+
+`semantic-asr eval bench` reports the timing and memory figures; `semantic-asr eval report`
+reports the recognition, preservation and hallucination metrics with paired bootstrap intervals.
 
 ## Calibration
 
@@ -79,17 +80,31 @@ calibration dataset revision
 profile digest
 ```
 
-Recalibrate after changing the model, decoder, prompt policy, lexical memory, evidence priors or fusion algorithm.
+Recalibrate after changing the model, decoder, prompt or hotword policy. A calibration is applied only when
+its engine digest and policy digest match the run, so a stale one is ignored rather than reused.
 
-Minimal CLI record:
+The feature is each window's `diagnostics.classPosterior.selected`; the label is whether the
+window's observed text matches its reference (`lenient-cer-zero`). Fit on the calibration split only:
 
-```json
-{"confidence": 0.73, "correct": true}
+```python
+import semantic_asr
+from semantic_asr import PlattCalibration
+from semantic_asr.confidence import fit_platt, policy_digest
+
+slope, intercept = fit_platt(features, labels)
+calibration = PlattCalibration(
+    slope=slope,
+    intercept=intercept,
+    engine_digest=result.longform.diagnostics["engineDigest"],
+    policy_digest=policy_digest(result.longform.diagnostics["policy"]),
+    fitted_on="calibration split name and revision",
+    samples=len(features),
+)
+transcriber = semantic_asr.load_transcriber("cpu-ja-v1", calibration=calibration)
 ```
 
-```bash
-semantic-asr calibrate heldout.jsonl --output calibration/profile.json
-```
+`result` is any run of the same profile and engine; `diagnostics.calibrationApplied` on later runs
+shows whether the calibration matched.
 
 ## Statistical comparison
 

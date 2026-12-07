@@ -1,9 +1,10 @@
 # Agent execution contract
 
-Read [the execution index](docs/development/README.md), the assigned GitHub Issue,
-its prerequisites, and the current source before editing. Issue #23 is the release
-roadmap; #21 tracks unfinished phonetic research. An issue being created is not
-an implementation being completed.
+Read [the v1.0 revamp plan](docs/revamp/V1_REVAMP_PLAN.md), the assigned GitHub
+Issue, its prerequisites, and the current source before editing. Research code of
+v0.2 was archived (see [the archive record](docs/revamp/ARCHIVE.md)); do not
+reintroduce it without a measured case. An issue being created is not an
+implementation being completed.
 
 ## Start and scope
 
@@ -38,23 +39,22 @@ an implementation being completed.
 In a suitable development environment, from the repository root:
 
 ```bash
-python -m pip install -e '.[dev]'
+python -m pip install -e '.[dev]' 'numpy>=1.26'
 python -m ruff format --check src tests scripts
 python -m ruff check src tests scripts
 python -m compileall -q src tests scripts
-python -m pytest -q
-python scripts/replay_phonetic_decisions.py
+python -m pytest -q -rs
 semantic-asr demo --output runs/demo.json
-semantic-asr research-smoke --output runs/research-smoke.json
+semantic-asr engines
 python -m build --wheel
 ```
 
-Run optional NumPy and CPU PyTorch tests in their documented environments. Base
-imports and help must not need models or network access. Test a wheel from outside
-the checkout with no source PYTHONPATH. Never delete assertions, add xfails, relax
-thresholds or silently skip a backend to manufacture a passing result. Existing
-xfails are defects, not a target count. New test paths in the plan are to be created,
-not commands falsely claimed to exist already.
+Engine tests use injected fakes; real models run only through `semantic-asr run`
+or `semantic-asr eval bench` with a pinned revision or a verified local SHA-256.
+Base imports, `--help` and `engines` must not need models, network access or an
+ML runtime. Test a wheel from outside the checkout with no source PYTHONPATH.
+Never delete assertions, add xfails, relax thresholds or silently skip a backend
+to manufacture a passing result. CI refuses skipped tests where NumPy is installed.
 
 ## Real training and stopping
 
@@ -73,19 +73,7 @@ unbounded work after the session or automatically promote a model.
 Provide issue/PR, base and final SHA/tree, exact commands/environment, test results
 including skipped/xfail cases, artifact locations and SHA-256, behavioral/migration
 changes, and limitations. Separate engineering-complete, experiment-complete and
-promotion-approved. Templates are in [the evidence templates](docs/development/TEMPLATES.md).
+promotion-approved. A default profile changes only after the evaluation in plan
+section 3.9 passes its preregistered criteria.
 
-## Codex handoff and automation
-
-For README-intent delivery, read [the Codex handoff](docs/development/CODEX_AUTOPILOT.md).
-Use `python scripts/codex_verify.py --plan` and then the same fixed entry point as CI.
 The repository skill is `.agents/skills/semantic-asr-delivery/SKILL.md`.
-Verification is not the unfinished #30 real-audio research cycle. Keep setup,
-software evidence, new inference/training, held-out measurement and promotion separate.
-## Codex entry point
-
-Read [the Codex handoff](docs/development/CODEX_HANDOFF.md).
-`python scripts/codex_pipeline.py plan` is read-only. Use its documented `check`
-command for local/CI evidence and `research` only with explicit authorization
-and finite budgets. It does not replace the issue acceptance criteria above.
-Never mistake a blocked/partial run or optional-test skip for executed coverage.

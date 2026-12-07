@@ -1,6 +1,36 @@
 # Changelog
 
-## Unreleased — 2026-09-02
+## Unreleased — v1.0 revamp (2026-12)
+
+Breaking. Only `transcribe()`, `transcribe_segments()`, `load_transcriber()` and the
+written file set are kept compatible; see `docs/revamp/V1_REVAMP_PLAN.md` and
+`docs/revamp/ARCHIVE.md`.
+
+- Replaced the v0.2 pipeline with an engine-centred core: an `Engine` protocol with
+  pinned identity (Hub commit or local SHA-256), capabilities that refuse unsupported
+  prompts/hotwords/context, and the `engine-top1-v1` selection rule. Engines: Whisper
+  (CTranslate2 N-best with loop guard), faster-whisper native, ReazonSpeech k2 and
+  Parakeet (sherpa-onnx), Qwen3-ASR (+ forced aligner), Haas-ja (and DeNA's dialogue
+  fine-tune), llm-jp-4-8b speech.
+- Observed and normalized transcripts are separate hashed evidence; normalization is
+  deterministic and reports semantic-change warnings. Long-form evidence schema is now
+  `semantic-asr-longform-evidence-v3` (camelCase JSON, `schemas/transcript-result.schema.json`).
+- Confidence is `None` unless a `PlattCalibration` matching the engine and policy
+  digests is supplied; the v0.2 calibration is not carried over.
+- Added wall-clock stage timings and the real-time factor to every result (outside the
+  evidence hash) and `semantic-asr eval bench` / `semantic_asr.eval.bench.benchmark()`.
+- The CLI is now `run`, `eval report`, `eval bench`, `engines`, `demo` and `rights`; each
+  subcommand imports only what it needs. `import semantic_asr` loads one module.
+- Added `KoemoTranscriber` (warm, releasable, `transcribe_segments`-compatible) and the
+  Koemo bridge result shape.
+- `transcribe(adapter=...)` now takes a v1 engine (`engine=` is the new name);
+  `phone_observer` is refused.
+- Archived the v0.2 research stack (reranking, semantic MBR, deliberation/lattices,
+  training, phonetic/discrete-unit evidence, planners, caches), 21 scripts, 11 workflows,
+  research records and dated docs. Removed extras: `phonetic`, `train`, `rerank`,
+  `kenlm`, `japanese`.
+
+## Post-0.2.0 work, never released (archived in v1) — 2026-09-02
 
 - Hardened discrete-unit evidence after independent local validation: Text2DUnit outputs are now bound to the exact candidate-text SHA-256, candidate scores must match their attached DTW features and share provenance, surprisal spike rates are recomputed, duplicate/unknown-schema LM artifacts fail closed, and boolean numeric configuration is rejected.
 - Added research-only discrete-unit pronunciation evidence inspired by arXiv:2606.19910v2: frozen unit-space identity, native token surprisal for candidate-independent routing, same-codebook centroid DTW for zero-shot candidate ranking, optional transcript-guided features, bounded computation, and tamper-checked artifacts. No Japanese CER improvement or default enablement is claimed.

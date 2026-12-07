@@ -35,9 +35,11 @@ jobs:
           cache: pip
       - name: Install sample-level validation dependencies
         run: python -m pip install -e '.[dev]' 'numpy>=1.26'
-      - name: Require the PCM tests to execute, not skip
-        run: python -c "import numpy; print(numpy.__version__)"
-      - name: Verify samples, decoder boundaries, concurrency and real orchestration
-        run: python -m pytest -q tests/test_audio_sample_integrity.py tests/test_runtime_reliability.py tests/test_mora_phonology.py tests/test_mora_training_regressions.py tests/test_phonetic_refinement.py tests/test_api.py tests/test_utterances.py tests/test_longform_deliberation.py tests/test_integrity_adversarial.py
+      - name: Verify samples, windows, conversion, evidence binding and outputs
+        shell: bash
+        run: |
+          python -m pytest -q -rs -p no:cacheprovider tests/test_audio_sample_integrity.py tests/test_core_v1.py tests/test_public_contract.py tests/test_vtt_escape.py tests/test_v1_entrypoints.py | tee pytest.log
+          if grep -q "SKIPPED" pytest.log; then echo "PCM tests must run, not skip" >&2; exit 1; fi
+          rm -f pytest.log
       - name: Verify tracked source stayed unchanged
         run: git diff --exit-code

@@ -8,7 +8,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from .longform import LongformResult
+from .transcriber import LongformResult
 
 
 def _timecode(milliseconds: int, *, vtt: bool = False) -> str:

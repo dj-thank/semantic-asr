@@ -304,6 +304,8 @@ class Transcriber:
         self.verbatim = verbatim
         self.itn = itn
         self.disagreement_threshold = disagreement_threshold
+        # Set by load_transcriber(): the runtime profile this transcriber is bound to.
+        self.profile: Any = None
 
     def policy(
         self,

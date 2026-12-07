@@ -1,3 +1,9 @@
+"""``scripts/prepare_public_manifest.py`` without datasets, network or audio decoding.
+
+Ported from v0.2 ``test_public_data_scripts``; the ``probe_second_ear`` tests were
+dropped with that script.
+"""
+
 from __future__ import annotations
 
 import importlib.util
@@ -7,8 +13,6 @@ import tomllib
 from pathlib import Path
 
 import pytest
-
-from semantic_asr.contracts import CandidateEvidence
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -156,87 +160,3 @@ def test_prepare_materializes_exact_asset_only_in_external_destination(
     assert expected_wav.read_bytes() == b"WAV"
     summary = json.loads(capsys.readouterr().out)
     assert summary["rawExport"] is True
-
-
-def test_probe_redacts_references_and_hypotheses_by_default(monkeypatch, tmp_path, capsys) -> None:
-    probe = _load_script("probe_second_ear")
-
-    class FakeAdapter:
-        def __init__(self, **_kwargs):
-            pass
-
-        def decode(self, _request):
-            return [CandidateEvidence("candidate", "秘密の仮説", source="fake")]
-
-    manifest = tmp_path / "manifest.jsonl"
-    manifest.write_text(
-        json.dumps(
-            {
-                "sampleId": "sample-1",
-                "audioPath": str(tmp_path / "audio.wav"),
-                "reference": "秘密の参照文",
-                "durationSeconds": 1.25,
-            },
-            ensure_ascii=False,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(probe, "Qwen3ASRAdapter", FakeAdapter)
-    monkeypatch.setattr(sys, "argv", ["probe_second_ear.py", str(manifest)])
-
-    assert probe.main() == 0
-    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert rows[-1]["sampleId"] == "sample-1"
-    assert rows[-1]["rawFieldsIncluded"] is False
-    assert rows[-1]["hypothesisCount"] == 1
-    assert "reference" not in rows[-1]
-    assert "hypotheses" not in rows[-1]
-    rendered = json.dumps(rows, ensure_ascii=False)
-    assert "秘密の参照文" not in rendered
-    assert "秘密の仮説" not in rendered
-
-
-def test_probe_local_research_opt_in_includes_sensitive_fields(
-    monkeypatch, tmp_path, capsys
-) -> None:
-    probe = _load_script("probe_second_ear")
-
-    class FakeAdapter:
-        def __init__(self, **_kwargs):
-            pass
-
-        def decode(self, _request):
-            return [CandidateEvidence("candidate", "ローカル仮説", source="fake")]
-
-    manifest = tmp_path / "manifest.jsonl"
-    manifest.write_text(
-        json.dumps(
-            {
-                "sampleId": "sample-1",
-                "audioPath": str(tmp_path / "audio.wav"),
-                "reference": "ローカル参照",
-            },
-            ensure_ascii=False,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(probe, "Qwen3ASRAdapter", FakeAdapter)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["probe_second_ear.py", str(manifest), "--local-research-output"],
-    )
-
-    assert probe.main() == 0
-    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert rows[-1]["rawFieldsIncluded"] is True
-    assert rows[-1]["reference"] == "ローカル参照"
-    assert rows[-1]["hypotheses"] == ["ローカル仮説"]
-
-
-def test_probe_rejects_output_inside_checkout() -> None:
-    probe = _load_script("probe_second_ear")
-    with pytest.raises(ValueError, match="outside the repository"):
-        probe.ensure_safe_output_path(ROOT / "runs" / "probe.jsonl")

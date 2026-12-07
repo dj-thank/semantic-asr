@@ -1,8 +1,16 @@
 # Dataset lineage, split visibility, and operation-specific rights
 
-This document defines the data contract used by the Semantic ASR v0.2 research stack. It is a
-fail-closed contract for reproducibility and publication safety; it is not evidence that any
-particular corpus is licensed for a particular use.
+This document defines the data contract for Semantic ASR evaluations. It is a fail-closed contract
+for reproducibility and publication safety; it is not evidence that any particular corpus is
+licensed for a particular use.
+
+> **v1.0 status.** The roles, lineage rules and operation-specific rights below remain the policy for
+> every evaluation. In v1.0 the runtime enforces the rights registry (`semantic_asr.rights`,
+> `semantic-asr rights`, `scripts/validate_rights_registry.py`) and `scripts/prepare_public_manifest.py`.
+> The v0.2 implementation of the manifest and lineage validator (`DatasetManifest`,
+> `integrity_report()`, `public_redacted_payload()` in `semantic_asr.experiment`, and
+> `scripts/validate_v02_manifest.py`) was archived; see [the archive record](revamp/ARCHIVE.md).
+> The sections that name them describe that archived code.
 
 ## Five canonical roles
 
@@ -104,15 +112,9 @@ Sample, source/session, and lineage identifiers are replaced with SHA-256 digest
 publication permission: `publish_text`, `publish_features`, `redistribute_audio`, and any other
 actual operation still require an explicit `allow` decision.
 
-Validate a complete local manifest and emit the redacted public view with:
-
-```bash
-PYTHONPATH=src python scripts/validate_v02_manifest.py \
-  examples/v02-experiment-manifest.json \
-  --require-known-speakers \
-  --require-known-rights \
-  --public-redacted-output /outside/checkout/public-manifest.json
-```
+In v0.2 a complete local manifest was validated, and the redacted public view emitted, with
+`scripts/validate_v02_manifest.py` (archived; retrieve it from `archive/v0.2` if the validator is
+needed before v1 has its own).
 
 Use `--allow-reference-duplicates` only for a preregistered study whose exact duplicate handling is
 reported separately. It does not disable source, audio, speaker, session, derivation, parent, or

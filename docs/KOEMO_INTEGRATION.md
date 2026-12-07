@@ -18,11 +18,11 @@
 
 ### Semantic ASR owns
 
-- final authoritative N-best generation;
-- decoder path and model provenance;
-- surface/mora candidate pool;
-- reranking, MBR, calibration, risk, abstention;
-- selective re-listening and second-ear policy;
+- the final authoritative transcription with a pinned engine (Whisper, ReazonSpeech, Parakeet,
+  Qwen3-ASR, Haas-ja or llm-jp speech);
+- engine and model provenance;
+- degeneracy detection, optional second-engine disagreement, calibration and the
+  accepted/provisional decision;
 - immutable observed transcript evidence;
 - separately linked normalized transcript;
 - recognition metrics and benchmark manifests.
@@ -75,7 +75,7 @@ Recommended default:
 Koemo stop
   -> finish audio writes / AEC
   -> determine active channels
-  -> semantic-asr transcribe-v2 per channel
+  -> KoemoTranscriber.transcribe_segments per channel (or `semantic-asr run`)
   -> preserve each channel's observed evidence
   -> time-align / diarize
   -> merge observed channel segments
@@ -94,46 +94,50 @@ recording:
   live ASR only
 
 stop-time final:
-  faster-whisper + lightweight ranker
+  KoemoTranscriber.load() once, then transcribe each active channel
 
 uncertain spans:
-  acoustic verifier or Qwen3-ASR second ear
+  optional second engine (a different profile) marks disagreeing windows provisional
 
 summary:
-  release speech models unless keep_warm=true
+  KoemoTranscriber.release() unless keep_warm=true
   load local summarizer
 ```
 
-Recommended tiers:
+Recommended tiers (run `semantic-asr engines` for what is installed):
 
-| Koemo setting | Semantic ASR tier |
+| Koemo setting | Semantic ASR profile |
 |---|---|
-| Fast CPU | path pool + Semantic MBR + linear ranker |
-| Balanced CPU | + ModernBERT-Ja CrossEncoder |
-| Small GPU | + Qwen3-Reranker-0.6B |
-| Accuracy GPU | + Qwen3-ASR second ear and forced aligner |
-| Research | + acoustic verifier / cached teacher / guarded GER |
+| Fast CPU | `cpu-ja-v1` (Whisper large-v3-turbo, int8) |
+| Japanese CPU | `reazon-ja-v1` or `parakeet-ja-v1` (sherpa-onnx, local verified model) |
+| Batch CPU | `cpu-ja-quality-v1` |
+| GPU | `gpu-ja-v1`, `haas-ja-gpu-v1` or `haas-ja-dialogue-gpu-v1` |
+| Accuracy check | any profile plus a second engine from another family |
+
+The default profile is not final until the engine comparison (revamp plan PR-6) is done.
 
 ## 6. API shape
 
 Koemo should depend on Semantic ASR as a package rather than copying modules.
 
-Python entry point:
+Python entry points:
 
 ```python
-from semantic_asr.advanced_adapters import (
-    AdaptiveRerankingAdapter,
-    PathPreservingFasterWhisperAdapter,
-)
-from semantic_asr.longform import SemanticASRTranscriber
+from semantic_asr import transcribe_segments                # duck-typed, cold
+from semantic_asr.koemo_bridge import KoemoTranscriber      # warm, reusable
+
+transcriber = KoemoTranscriber("cpu-ja-v1")
+segments = transcriber.transcribe_segments("mic.wav", language="ja", on_progress=None)
+result = transcriber.transcribe("mic.wav")
+payload = KoemoTranscriber.bridge_result(result)            # Koemo result contract
+transcriber.release()
 ```
 
 CLI entry point:
 
 ```bash
-semantic-asr transcribe-v2 recording.wav \
-  --ranker-backend linear \
-  --ranker-profile ~/.koemo/models/asr-ranker.json \
+semantic-asr run recording.wav \
+  --profile cpu-ja-v1 \
   --output-dir ~/.koemo/semantic-asr/run-id
 ```
 
@@ -142,9 +146,9 @@ Koemo must pin:
 ```text
 semantic-asr package version
 wheel SHA-256
-ranker profile/checkpoint digest
-calibration digest
-ASR model revision
+runtime profile and its digest
+calibration digest (when one is supplied)
+ASR model revision or local artifact SHA-256
 runtime versions
 ```
 
@@ -168,11 +172,11 @@ Summary and chat answer citations should point to observed segment IDs/evidence 
 ## 8. Migration plan
 
 1. Add Semantic ASR as an optional local dependency in Koemo.
-2. Add a feature flag: `final_transcriber=legacy|semantic_asr_v2`.
+2. Add a feature flag: `final_transcriber=legacy|semantic_asr`.
 3. Feed raw final Whisper text into Semantic ASR; bypass `normalize_transcript_text` before evidence creation.
 4. Store Semantic ASR JSON alongside current Koemo Markdown.
 5. Compare both paths on the same local meeting fixtures.
-6. Promote v2 only after latency, channel merge, packaging, and regression gates pass.
+6. Promote Semantic ASR only after latency, channel merge, packaging, and regression gates pass.
 7. Remove duplicated MoraWeave core after the standalone package is stable.
 
 ## 9. Acceptance gates
@@ -181,6 +185,6 @@ Summary and chat answer citations should point to observed segment IDs/evidence 
 - no network call unless explicitly configured;
 - absolute paths and secrets absent from exported evidence;
 - final observed transcript is unchanged by regex normalization;
-- legacy and v2 outputs can coexist during migration;
+- legacy and Semantic ASR outputs can coexist during migration;
 - unsigned public Windows binaries are never described as production releases;
 - package unload/reload does not leak GPU memory across recording and summary stages.

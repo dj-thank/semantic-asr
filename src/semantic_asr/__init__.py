@@ -1,277 +1,124 @@
-"""Semantic ASR: evidence-preserving Japanese speech recognition."""
+"""Semantic ASR: evidence-preserving Japanese speech recognition.
 
-from .adaptive import AdaptiveKConfig, AdaptiveKDecision, select_adaptive_k
-from .api import (
-    PROFILES,
-    RuntimeProfile,
-    TranscriptResult,
-    TranscriptSegment,
-    load_transcriber,
-    transcribe,
-    transcribe_segments,
-)
-from .candidate_pool import aggregate_surface_candidates, merge_candidate_pools
-from .cascade import CascadeConfig, CascadeDecision, run_candidate_cascade
-from .context_catalog import (
-    ContextCatalog,
-    ContextEntry,
-    ContextMatch,
-    ContextSelection,
-    load_context_catalog,
-)
-from .contracts import (
-    CandidateEvidence,
-    GateDecision,
-    MoraUnit,
-    NormalizedTranscript,
-    ObservedTranscript,
-    RankedCandidate,
-)
-from .discrete_unit_evidence import (
-    DISCRETE_SURPRISAL_PAPER_REVISION,
-    CentroidDistanceTable,
-    CentroidDTWFeatures,
-    CollapsedUnitSequence,
-    DiscreteTokenLanguageModel,
-    DiscreteUnitAcousticRanker,
-    DiscreteUnitCandidateScore,
-    DiscreteUnitSequence,
-    DiscreteUnitSpace,
-    DTWAlignment,
-    DTWConfig,
-    StaticTextToDiscreteUnitEncoder,
-    SurprisalProfile,
-    SurprisalThreshold,
-    TranscriptGuidedFeatures,
-    align_collapsed_units,
-    centroid_dtw_features,
-    pronunciation_feature_vector,
-    transcript_guided_features,
-)
-from .document_deliberation import (
-    DocumentBeamConfig,
-    DocumentDeliberatingTranscriber,
-    DocumentDeliberationDecision,
-    DocumentDeliberationPlan,
-    DocumentPathHypothesis,
-    FrozenWindowContext,
-    OverlapCompatibility,
-    WindowPathOption,
-    WindowPathSet,
-    apply_document_deliberation,
-    build_frozen_window_contexts,
-    plan_document_deliberation,
-    with_document_deliberation,
-)
-from .document_scorer import (
-    DocumentPromptFormat,
-    GlobalScoreNormalization,
-    SequenceScorerGlobalAdapter,
-)
-from .fusion import FusionConfig, fuse_candidates
-from .japanese import mora_sequence, split_mora, to_katakana
-from .longform_deliberation import (
-    DeliberatedLongformResult,
-    DeliberatedLongformSegment,
-    DeliberatedObservedTranscript,
-    DeliberatingSemanticASRTranscriber,
-    LongformDeliberationConfig,
-    PathArcReceipt,
-    SegmentDeliberationTrace,
-    SpanProposalProvider,
-    apply_longform_deliberation,
-    with_global_deliberation,
-)
-from .mbr import MBRDecision, SemanticMBRConfig, semantic_minimum_bayes_risk
-from .multilevel_lattice import (
-    BoundedUtility,
-    CallableGlobalSequenceScorer,
-    DeliberationLattice,
-    DeliberationPolicy,
-    DeliberationSpan,
-    DocumentContext,
-    GlobalBatchSequenceScorer,
-    GlobalDeliberationDecision,
-    GlobalPathScore,
-    LatticeArc,
-    PathHypothesis,
-    SourcePath,
-    SpanResolution,
-    TransitionUtility,
-    UtilityCalibrationProfile,
-    decode_global_lattice,
-    frozen_profile_digest,
-    path_digest,
-)
-from .phonetic_bridge import (
-    FrozenPronunciationLexicon,
-    PhoneticBridgeConfig,
-    PhoneticTextProposal,
-    PronunciationLexiconEntry,
-    propose_text_from_pronunciation,
-)
-from .phonetic_evidence import (
-    CandidatePronunciation,
-    CTCPronunciationScore,
-    PhoneticCandidateEvidence,
-    PosteriorFrame,
-    PosteriorSequence,
-    ctc_pronunciation_score,
-    rank_candidate_pronunciations,
-)
-from .score_contract import (
-    SCORE_SCHEMA_VERSION,
-    CalibrationProfile,
-    CalibrationProfileRegistry,
-    EvidenceScore,
-    ScoreContractError,
-    ScoreDomain,
-    ScoreMigrationError,
-    ScoreNormalization,
-    ScoreProvenance,
-    ScoreSemantics,
-    require_same_score_domain,
-)
-from .score_semantics import ScoreKind
-from .semantic_deliberation import (
-    ProjectedCandidate,
-    SemanticDeliberationBuild,
-    SemanticDeliberationConfig,
-    VerifiedSpanProposal,
-    build_semantic_deliberation_lattice,
-    path_is_recombined,
-    path_source_candidate_ids,
-)
+The public entry points are :func:`transcribe`, :func:`transcribe_segments`
+and :func:`load_transcriber`. Names are imported on first use, so
+``import semantic_asr`` loads no engine, model or optional dependency.
+"""
+
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+__version__ = "0.2.0"
+
+_EXPORTS: dict[str, str] = {
+    # Entry points (compatibility promise)
+    "transcribe": "api",
+    "transcribe_segments": "api",
+    "load_transcriber": "api",
+    "TranscriptResult": "api",
+    "TranscriptSegment": "api",
+    "Utterance": "api",
+    # Profiles and engines
+    "PROFILES": "profiles",
+    "RuntimeProfile": "profiles",
+    "build_engine": "profiles",
+    "build_transcriber": "profiles",
+    "runtime_profile": "profiles",
+    "Engine": "engines.base",
+    "EngineCapabilities": "engines.base",
+    "EngineIdentity": "engines.base",
+    "Hypothesis": "engines.base",
+    "TranscriptionPolicy": "engines.base",
+    "engine_status": "engines.registry",
+    # Core
+    "Transcriber": "transcriber",
+    "LongformResult": "transcriber",
+    "ObservedTranscript": "transcript",
+    "NormalizedTranscript": "transcript",
+    "PlattCalibration": "confidence",
+    "EnergyVAD": "vad",
+    # Caller-frozen context
+    "ContextCatalog": "context_catalog",
+    "ContextEntry": "context_catalog",
+    "ContextMatch": "context_catalog",
+    "ContextSelection": "context_catalog",
+    "load_context_catalog": "context_catalog",
+}
 
 __all__ = [
-    "PROFILES",
-    "RuntimeProfile",
-    "TranscriptResult",
-    "TranscriptSegment",
-    "load_transcriber",
-    "transcribe",
-    "transcribe_segments",
-    "DISCRETE_SURPRISAL_PAPER_REVISION",
-    "AdaptiveKConfig",
-    "AdaptiveKDecision",
-    "BoundedUtility",
-    "CTCPronunciationScore",
-    "CallableGlobalSequenceScorer",
-    "CandidateEvidence",
-    "CandidatePronunciation",
-    "CentroidDTWFeatures",
-    "CentroidDistanceTable",
-    "CollapsedUnitSequence",
+    "__version__",
     "ContextCatalog",
     "ContextEntry",
     "ContextMatch",
     "ContextSelection",
-    "CascadeConfig",
-    "CascadeDecision",
-    "DTWAlignment",
-    "DTWConfig",
-    "DeliberatedLongformResult",
-    "DeliberatedLongformSegment",
-    "DeliberatedObservedTranscript",
-    "DeliberatingSemanticASRTranscriber",
-    "DeliberationLattice",
-    "DeliberationPolicy",
-    "DeliberationSpan",
-    "DiscreteTokenLanguageModel",
-    "DiscreteUnitAcousticRanker",
-    "DiscreteUnitCandidateScore",
-    "DiscreteUnitSequence",
-    "DiscreteUnitSpace",
-    "DocumentBeamConfig",
-    "DocumentContext",
-    "DocumentDeliberatingTranscriber",
-    "DocumentDeliberationDecision",
-    "DocumentDeliberationPlan",
-    "DocumentPathHypothesis",
-    "DocumentPromptFormat",
-    "EvidenceScore",
-    "SCORE_SCHEMA_VERSION",
-    "CalibrationProfile",
-    "CalibrationProfileRegistry",
-    "ScoreContractError",
-    "ScoreDomain",
-    "ScoreMigrationError",
-    "ScoreNormalization",
-    "ScoreProvenance",
-    "ScoreSemantics",
-    "FrozenPronunciationLexicon",
-    "FrozenWindowContext",
-    "FusionConfig",
-    "GateDecision",
-    "GlobalBatchSequenceScorer",
-    "GlobalDeliberationDecision",
-    "GlobalPathScore",
-    "GlobalScoreNormalization",
-    "LatticeArc",
-    "LongformDeliberationConfig",
-    "MBRDecision",
-    "MoraUnit",
+    "EnergyVAD",
+    "Engine",
+    "EngineCapabilities",
+    "EngineIdentity",
+    "Hypothesis",
+    "LongformResult",
     "NormalizedTranscript",
     "ObservedTranscript",
-    "OverlapCompatibility",
-    "PathArcReceipt",
-    "PathHypothesis",
-    "PhoneticBridgeConfig",
-    "PhoneticCandidateEvidence",
-    "PhoneticTextProposal",
-    "PosteriorFrame",
-    "PosteriorSequence",
-    "ProjectedCandidate",
-    "PronunciationLexiconEntry",
-    "RankedCandidate",
-    "ScoreKind",
-    "SegmentDeliberationTrace",
-    "SemanticDeliberationBuild",
-    "SemanticDeliberationConfig",
-    "SemanticMBRConfig",
-    "SequenceScorerGlobalAdapter",
-    "SourcePath",
-    "SpanProposalProvider",
-    "SpanResolution",
-    "StaticTextToDiscreteUnitEncoder",
-    "SurprisalProfile",
-    "SurprisalThreshold",
-    "TranscriptGuidedFeatures",
-    "TransitionUtility",
-    "UtilityCalibrationProfile",
-    "VerifiedSpanProposal",
-    "WindowPathOption",
-    "WindowPathSet",
-    "aggregate_surface_candidates",
-    "align_collapsed_units",
-    "apply_document_deliberation",
-    "apply_longform_deliberation",
-    "build_frozen_window_contexts",
-    "build_semantic_deliberation_lattice",
-    "centroid_dtw_features",
-    "ctc_pronunciation_score",
-    "decode_global_lattice",
-    "frozen_profile_digest",
-    "fuse_candidates",
+    "PROFILES",
+    "PlattCalibration",
+    "RuntimeProfile",
+    "Transcriber",
+    "TranscriptResult",
+    "TranscriptSegment",
+    "TranscriptionPolicy",
+    "Utterance",
+    "build_engine",
+    "build_transcriber",
+    "engine_status",
     "load_context_catalog",
-    "merge_candidate_pools",
-    "mora_sequence",
-    "path_digest",
-    "path_is_recombined",
-    "path_source_candidate_ids",
-    "plan_document_deliberation",
-    "pronunciation_feature_vector",
-    "propose_text_from_pronunciation",
-    "rank_candidate_pronunciations",
-    "require_same_score_domain",
-    "run_candidate_cascade",
-    "select_adaptive_k",
-    "semantic_minimum_bayes_risk",
-    "split_mora",
-    "to_katakana",
-    "transcript_guided_features",
-    "with_document_deliberation",
-    "with_global_deliberation",
+    "load_transcriber",
+    "runtime_profile",
+    "transcribe",
+    "transcribe_segments",
 ]
 
-__version__ = "0.2.0"
+
+def __getattr__(name: str) -> Any:
+    module = _EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f"module 'semantic_asr' has no attribute {name!r}")
+    value = getattr(importlib.import_module(f".{module}", __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *_EXPORTS})
+
+
+if TYPE_CHECKING:  # pragma: no cover - static analysers only
+    from .api import (
+        TranscriptResult,
+        TranscriptSegment,
+        Utterance,
+        load_transcriber,
+        transcribe,
+        transcribe_segments,
+    )
+    from .confidence import PlattCalibration
+    from .context_catalog import (
+        ContextCatalog,
+        ContextEntry,
+        ContextMatch,
+        ContextSelection,
+        load_context_catalog,
+    )
+    from .engines.base import (
+        Engine,
+        EngineCapabilities,
+        EngineIdentity,
+        Hypothesis,
+        TranscriptionPolicy,
+    )
+    from .engines.registry import engine_status
+    from .profiles import PROFILES, RuntimeProfile, build_engine, build_transcriber, runtime_profile
+    from .transcriber import LongformResult, Transcriber
+    from .transcript import NormalizedTranscript, ObservedTranscript
+    from .vad import EnergyVAD
